@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ride Quest</title>
+<style>
+:root {
+  --bg: #f4f2ee; --panel: #ffffff; --ink: #1d1b18; --muted: #6d675e; --line: #e2ddd4;
+  --accent: #c9781a; --go: #2f8a4c; --stop: #b33a2e; --chip: #efebe4;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15140f; --panel: #1f1d18; --ink: #efe9df; --muted: #9a9286; --line: #34302a;
+          --accent: #e8a23c; --go: #4fbf73; --stop: #e0675a; --chip: #2a2721; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+       font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+main { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0 auto 0 0; letter-spacing: .2px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 12px; }
+.chip { background: var(--chip); border-radius: 999px; padding: 4px 10px; font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot.on { background: var(--go); } .dot.off { background: var(--stop); }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.wide { grid-column: 1 / -1; }
+.power { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+.watts { font-size: 64px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.watts small { font-size: 20px; color: var(--muted); font-weight: 500; }
+.sub { color: var(--muted); font-variant-numeric: tabular-nums; }
+.badge { margin-left: auto; padding: 8px 14px; border-radius: 8px; font-weight: 700; letter-spacing: .06em; background: var(--chip); color: var(--muted); }
+.badge.go { background: var(--go); color: #fff; }
+.bar { position: relative; height: 14px; background: var(--chip); border-radius: 7px; margin: 16px 0 6px; overflow: hidden; }
+.bar .fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); width: 0; transition: width .2s; }
+.bar .mark { position: absolute; top: -2px; bottom: -2px; width: 3px; background: var(--ink); }
+.stats { display: flex; gap: 22px; margin-top: 10px; flex-wrap: wrap; }
+.stats b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+label { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; }
+input[type=text], input[type=number] { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; width: 150px; }
+input[type=number] { width: 90px; }
+button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+th { font-size: 12px; color: var(--muted); font-weight: 600; }
+tr.pressed td:first-child { color: var(--accent); font-weight: 700; }
+td.btn { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.hint { color: var(--muted); font-size: 13px; }
+.log { font-family: ui-monospace, Menlo, monospace; font-size: 12px; max-height: 220px; overflow: auto; color: var(--muted); white-space: pre-wrap; word-break: break-all; }
+.warn { background: color-mix(in srgb, var(--stop) 15%, transparent); color: var(--ink); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; display: none; }
+#sim { display: none; }
+.simbtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.simbtns button { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+input[type=range] { width: 100%; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Ride Quest</h1>
+    <span class="chip"><span class="dot" id="dTrainer"></span><span id="tTrainer">Trainer</span></span>
+    <span class="chip"><span class="dot" id="dCtrl"></span><span id="tCtrl">Controller</span></span>
+    <span class="chip"><span class="dot" id="dFocus"></span><span id="tFocus">Game</span></span>
+    <button id="pauseBtn">Pause</button>
+  </header>
+  <div class="warn" id="focusWarn"></div>
+
+  <div class="grid">
+    <section class="panel wide">
+      <div class="power">
+        <div class="watts"><span id="watts">–</span><small> W</small></div>
+        <div class="sub">avg <span id="avg">0</span> W · <span id="cad">–</span> rpm</div>
+        <div class="badge" id="moveBadge">STANDING</div>
+      </div>
+      <div class="bar"><div class="fill" id="fill"></div><div class="mark" id="mark"></div></div>
+      <div class="hint" id="barHint"></div>
+      <div class="stats">
+        <div><span class="hint">Session</span><b id="sElapsed">0:00</b></div>
+        <div><span class="hint">Moving</span><b id="sMoving">0:00</b></div>
+        <div><span class="hint">Work</span><b id="sKj">0 kJ</b></div>
+        <div><span class="hint">Grade</span><b id="sGrade">–</b></div>
+      </div>
+    </section>
+
+    <section class="panel" id="sim">
+      <h2>Simulator</h2>
+      <label>Watts <span id="simW">0</span></label>
+      <input type="range" id="simPower" min="0" max="400" step="5" value="0">
+      <p class="hint">Hold a button below to fake a controller press.</p>
+      <div class="simbtns" id="simBtns"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Movement</h2>
+      <label>Move by pedalling <input type="checkbox" id="mvEnabled"></label>
+      <label>Hold key while moving <input type="text" id="mvKey"></label>
+      <label>Move at or above (W) <input type="number" id="mvThreshold" min="0" step="5"></label>
+      <label>Stop below threshold minus (W) <input type="number" id="mvHyst" min="0" step="5"></label>
+      <label>Average over (s) <input type="number" id="mvSmooth" min="0.5" step="0.5"></label>
+      <h2 style="margin-top:16px">Trainer &amp; game</h2>
+      <label>Resistance (grade %) <input type="number" id="grade" min="-10" max="20" step="0.5"></label>
+      <label>Grade step for @harder/@easier <input type="number" id="gradeStep" min="0.5" step="0.5"></label>
+      <label>Only type into app named <input type="text" id="targetApp"></label>
+    </section>
+
+    <section class="panel">
+      <h2>Controller → keyboard</h2>
+      <table>
+        <thead><tr><th>Button</th><th>Key / action</th><th></th></tr></thead>
+        <tbody id="maps"></tbody>
+      </table>
+      <div class="row">
+        <button id="learnBtn">Learn a button</button>
+        <span class="hint" id="learnHint"></span>
+      </div>
+      <p class="hint">Keys: <code>1</code>, <code>space</code>, <code>shift+tab</code>, <code>ctrl+f1</code>. Buttons are held as long as you hold them.
+        Actions: <code>@harder</code>, <code>@easier</code> (resistance), <code>@pause</code>.</p>
+    </section>
+
+    <section class="panel wide">
+      <div class="row" style="margin-top:0">
+        <button class="primary" id="saveBtn">Save</button>
+        <button id="resetBtn">Reset to defaults</button>
+        <span class="hint" id="saveHint"></span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Keys sent</h2>
+      <div class="log" id="keysLog"></div>
+    </section>
+    <section class="panel">
+      <h2>Events</h2>
+      <div class="hint" id="bleStatus"></div>
+      <div class="log" id="events"></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let cfg = null, last = null, dirty = false;
+
+const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}).then(r => r.json());
+const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+function renderConfig() {
+  const m = cfg.movement;
+  $('mvEnabled').checked = m.enabled;
+  $('mvKey').value = m.key;
+  $('mvThreshold').value = m.threshold_watts;
+  $('mvHyst').value = m.hysteresis_watts;
+  $('mvSmooth').value = m.smoothing_seconds;
+  $('grade').value = cfg.resistance.grade_percent;
+  $('gradeStep').value = cfg.resistance.step_percent;
+  $('targetApp').value = cfg.target_app;
+  const tb = $('maps'); tb.innerHTML = '';
+  Object.entries(cfg.mappings).forEach(([b, a]) => addRow(b, a));
+  dirty = false; $('saveHint').textContent = '';
+}
+
+function addRow(button, action) {
+  const tr = document.createElement('tr');
+  tr.dataset.button = button;
+  tr.innerHTML = `<td class="btn"></td><td><input type="text"></td><td><button title="Remove">✕</button></td>`;
+  tr.children[0].textContent = button;
+  const inp = tr.querySelector('input'); inp.value = action;
+  inp.addEventListener('input', markDirty);
+  tr.querySelector('button').onclick = () => { tr.remove(); markDirty(); };
+  $('maps').appendChild(tr);
+  return inp;
+}
+
+function markDirty() { dirty = true; $('saveHint').textContent = 'Unsaved changes'; }
+document.querySelectorAll('section input').forEach(i => i.addEventListener('input', markDirty));
+
+function collect() {
+  const mappings = {};
+  $('maps').querySelectorAll('tr').forEach(tr => { mappings[tr.dataset.button] = tr.querySelector('input').value.trim(); });
+  return {
+    ...cfg,
+    target_app: $('targetApp').value.trim(),
+    movement: {
+      enabled: $('mvEnabled').checked, key: $('mvKey').value.trim() || 'w',
+      threshold_watts: +$('mvThreshold').value, hysteresis_watts: +$('mvHyst').value,
+      smoothing_seconds: +$('mvSmooth').value,
+    },
+    resistance: {grade_percent: +$('grade').value, step_percent: +$('gradeStep').value},
+    mappings,
+  };
+}
+
+$('saveBtn').onclick = async () => { cfg = await post('/api/config', collect()); renderConfig(); $('saveHint').textContent = 'Saved'; };
+$('resetBtn').onclick = async () => { if (confirm('Reset all settings and mappings?')) { cfg = await post('/api/config/reset'); renderConfig(); } };
+$('learnBtn').onclick = async () => { await post('/api/learn'); $('learnHint').textContent = 'Press a button on the controller…'; };
+$('pauseBtn').onclick = () => post('/api/pause', {paused: !(last && last.paused)});
+
+$('simPower').oninput = e => { $('simW').textContent = e.target.value; post('/api/sim/power', {watts: +e.target.value}); };
+
+function renderSimButtons(buttons) {
+  const box = $('simBtns');
+  if (box.dataset.sig === buttons.join(',')) return;
+  box.dataset.sig = buttons.join(','); box.innerHTML = '';
+  buttons.forEach(b => {
+    const el = document.createElement('button'); el.textContent = b;
+    const send = down => post('/api/sim/button', {button: b, down});
+    el.onpointerdown = () => send(true);
+    el.onpointerup = el.onpointerleave = e => { if (e.type === 'pointerup' || e.buttons) send(false); };
+    box.appendChild(el);
+  });
+}
+
+async function poll() {
+  try {
+    const s = await fetch('/api/state').then(r => r.json());
+    last = s;
+    if (!cfg) { cfg = s.config; renderConfig(); }
+    else if (!dirty) { cfg = s.config; $('grade').value = cfg.resistance.grade_percent; }
+
+    const thr = s.config.movement.threshold_watts, max = Math.max(thr * 2, 300);
+    $('watts').textContent = s.watts ?? '–';
+    $('avg').textContent = s.avg_watts;
+    $('cad').textContent = s.cadence == null ? '–' : Math.round(s.cadence);
+    $('fill').style.width = Math.min(100, s.avg_watts / max * 100) + '%';
+    $('mark').style.left = (thr / max * 100) + '%';
+    $('barHint').textContent = s.config.movement.enabled
+      ? `Holding “${s.config.movement.key}” while the ${s.config.movement.smoothing_seconds}s average is ≥ ${thr} W`
+      : 'Movement by pedalling is off';
+    const b = $('moveBadge');
+    b.textContent = s.paused ? 'PAUSED' : s.moving ? 'MOVING' : 'STANDING';
+    b.className = 'badge' + (s.moving && !s.paused ? ' go' : '');
+    $('sElapsed').textContent = fmt(s.stats.elapsed_s);
+    $('sMoving').textContent = fmt(s.stats.moving_s);
+    $('sKj').textContent = s.stats.kj + ' kJ';
+    $('sGrade').textContent = s.trainer && s.trainer.control ? s.config.resistance.grade_percent + ' %' : 'n/a';
+
+    $('dTrainer').className = 'dot ' + (s.trainer ? 'on' : 'off');
+    $('tTrainer').textContent = s.trainer ? s.trainer.name : 'No trainer';
+    $('dCtrl').className = 'dot ' + (s.controllers.length ? 'on' : 'off');
+    $('tCtrl').textContent = s.controllers.length
+      ? s.controllers.map(c => c.name + (c.battery != null ? ` ${c.battery}%` : '')).join(', ') : 'No controller';
+    $('dFocus').className = 'dot ' + (s.focused ? 'on' : 'off');
+    $('tFocus').textContent = s.config.target_app ? (s.focused ? s.config.target_app + ' in front' : 'Game not in front') : 'Any app';
+    $('pauseBtn').textContent = s.paused ? 'Resume' : 'Pause';
+    const w = $('focusWarn');
+    w.style.display = s.focused ? 'none' : 'block';
+    w.textContent = `Keys are held back: “${s.front_app || '?'}” is in front, not “${s.config.target_app}”.`;
+    if (s.trusted === false) { w.style.display = 'block'; w.textContent = 'macOS is blocking typing: give the app that started Ride Quest Accessibility permission (System Settings → Privacy & Security → Accessibility), then restart Ride Quest.'; }
+    if (s.dry_run) { w.style.display = 'block'; w.textContent = 'Dry run: keys are shown below but not typed.'; }
+
+    document.querySelectorAll('#maps tr').forEach(tr => tr.classList.toggle('pressed', s.pressed.includes(tr.dataset.button)));
+    if (s.learned) {
+      $('learnHint').textContent = `Got “${s.learned}”`;
+      let tr = [...$('maps').querySelectorAll('tr')].find(t => t.dataset.button === s.learned);
+      const inp = tr ? tr.querySelector('input') : addRow(s.learned, '');
+      inp.focus(); inp.select(); markDirty();
+    } else if (!s.learning && $('learnHint').textContent.startsWith('Press')) {
+      $('learnHint').textContent = '';
+    }
+    $('keysLog').textContent = s.keys_sent.slice().reverse().join('  ');
+    $('bleStatus').textContent = s.ble_status;
+    $('events').textContent = s.events.join('\n');
+
+    const isSim = s.ble_status.startsWith('Simulator');
+    $('sim').style.display = isSim ? 'block' : 'none';
+    if (isSim) renderSimButtons(s.buttons);
+  } catch (e) {
+    $('bleStatus').textContent = 'Lost connection to Ride Quest app';
+  }
+  setTimeout(poll, 250);
+}
+poll();
+</script>
+</body>
+</html>

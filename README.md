@@ -1,0 +1,54 @@
+# Ride Quest
+
+Pedal your Zwift trainer to move in World of Warcraft. The Zwift controller buttons become your hotbar.
+
+- **Move:** while your average power stays at or above the threshold (default 100 W), Ride Quest holds `W`. If it drops more than the hysteresis (default 15 W) below the threshold, Ride Quest lets go.
+- **Act:** each controller button sends a key or key combo of your choice. The key stays down for as long as you hold the button, so a D-pad mapped to `A`/`D` steers.
+- **Resistance:** if the trainer supports FTMS control, you can set a simulated grade. Map two buttons to `@harder` and `@easier` and they work like gears.
+- **Safety:** keys only go out while the target app (default `Wow`, the name macOS gives the WoW window) is in front. Switch to another app and Ride Quest releases every key.
+
+## Run
+
+```bash
+cd ~/ride-quest
+uv venv && uv pip install -e .
+.venv/bin/ride-quest
+```
+
+This opens http://127.0.0.1:8777, where you set the threshold and the mappings. Settings are saved to `~/.ride-quest/config.json`.
+
+Options:
+
+| Flag | What it does |
+| --- | --- |
+| `--sim` | No Bluetooth. A slider fakes watts and on-screen buttons fake controller presses. |
+| `--dry-run` | Show the keys in the UI without typing them. |
+| `-v` | Verbose logs. |
+
+## macOS permissions (one time)
+
+The app that launches Ride Quest needs two permissions: Terminal, iTerm, or whichever one you use.
+
+1. **Bluetooth.** macOS asks on the first scan. Allow it.
+2. **Accessibility.** This lets Ride Quest type into other apps. Go to System Settings → Privacy & Security → Accessibility and add your terminal app. Then restart the terminal.
+
+## Hardware
+
+- **Trainer:** anything with standard FTMS or Cycling Power, such as a Zwift Ride/Hub, Kickr, or Tacx. FTMS also gives cadence and resistance control.
+- **Controllers:** Zwift Ride is the main target. Zwift Play and Click are decoded as well, but older firmware on those may need an encrypted handshake, and Ride Quest doesn't implement it.
+- **Close the Zwift app** (and the Zwift Companion app on your phone) first. A BLE device usually accepts only one connection, so Zwift would take it.
+- Wake the devices before you start: pedal a few strokes and press a controller button.
+
+## Mapping buttons
+
+Click **Learn a button** and press a controller button. Its ID shows up in the table, and you type a key next to it:
+
+- `1`, `space`, `tab`, `shift+tab`, `ctrl+f1`
+- `@harder` / `@easier`: resistance up or down
+- `@pause`: stop and resume all output
+
+The button names in the default mapping come from community reverse-engineering. Learn mode always records what your hardware actually sends, so a wrong default label doesn't stop a mapping from working.
+
+## About WoW's rules
+
+Ride Quest is a remapped input device: one physical press sends one key. It doesn't automate anything, and that is the line Blizzard draws. Private servers may have rules of their own.
