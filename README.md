@@ -53,3 +53,28 @@ The button names in the default mapping come from community reverse-engineering.
 ## About WoW's rules
 
 Ride Quest is a remapped input device: one physical press sends one key. It doesn't automate anything, and that is the line Blizzard draws. Private servers may have rules of their own.
+
+## WoW setup for the default mapping
+
+Ride Quest sends keys; WoW decides what they do. Set these up once in game:
+
+| Controller | Key | In WoW |
+| --- | --- | --- |
+| Right front bar | `F` | Key Bindings → Targeting → **Interact With Target** = F |
+| Left D-pad ◀ | `Ctrl+T` | Key Bindings → Targeting → **Target Nearest Friendly** = Ctrl+T |
+| Left D-pad ▶ | `Ctrl+Y` | the **Accept** macro below |
+| Pedalling 60–180 W | `Numpad /` | **Toggle Run/Walk** (bound to Numpad / by default) |
+
+**Accept macro.** Type `/macro`, click New, name it `Accept`, pick any icon, and paste:
+
+```
+/click QuestFrameAcceptButton
+/click QuestFrameCompleteButton
+/click QuestFrameCompleteQuestButton
+```
+
+This accepts a quest, continues a turn-in, and completes it. A quest with a reward choice still needs a mouse click. Then bind the macro to Ctrl+Y by typing this once in chat:
+
+```
+/run SetBindingMacro("CTRL-Y","Accept") SaveBindings(GetCurrentBindingSet())
+```

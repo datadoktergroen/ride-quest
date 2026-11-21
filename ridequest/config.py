@@ -22,8 +22,8 @@ DEFAULTS = {
     },
     "resistance": {"grade_percent": 1.0, "step_percent": 1.0},
     "mappings": {
-        "left": "",
-        "right": "",
+        "left": "ctrl+t",   # bind WoW "Target Nearest Friendly" to Ctrl+T
+        "right": "ctrl+y",  # bind an "accept quest" macro to Ctrl+Y (see README)
         "up": "space",
         "down": "tab",
         "a": "1",

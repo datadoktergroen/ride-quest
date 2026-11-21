@@ -13,6 +13,7 @@ log = logging.getLogger("hub")
 MOVE_SOURCE = "__movement__"
 WALK_SOURCE = "__walk_toggle__"
 STALE_POWER_S = 3.0
+TEST_MODE_GRACE_S = 1.0  # the page re-confirms every 250 ms while its test box has focus
 
 
 class Hub:
@@ -36,6 +37,7 @@ class Hub:
         self.front_app = ""
         self.focused = True
         self.trusted: bool | None = None
+        self.test_until = 0.0  # keys may go to the page's test box until this time
         self.learning = False
         self.learned: str | None = None
         self.events: deque[str] = deque(maxlen=30)
@@ -158,8 +160,15 @@ class Hub:
 
     # ---- loop -------------------------------------------------------------
 
+    def test_mode(self) -> bool:
+        return time.monotonic() < self.test_until
+
+    def ping_test_mode(self):
+        """The page's test box has focus; keep test mode alive for a moment."""
+        self.test_until = time.monotonic() + TEST_MODE_GRACE_S
+
     def _output_allowed(self) -> bool:
-        return not self.paused and self.focused
+        return not self.paused and (self.focused or self.test_mode())
 
     async def run(self):
         focus_check = 0.0
@@ -171,8 +180,8 @@ class Hub:
                 self.trusted = accessibility_trusted()
                 target = self.config["target_app"].strip().lower()
                 self.focused = not target or target in self.front_app.lower()
-                if not self.focused:
-                    self.keys.release_all()
+            if not self._output_allowed():
+                self.keys.release_all()
             self._tick(now)
             await asyncio.sleep(0.1)
 
@@ -244,6 +253,7 @@ class Hub:
             "paused": self.paused,
             "front_app": self.front_app,
             "focused": self.focused,
+            "test_mode": self.test_mode(),
             "trusted": self.trusted,
             "learning": self.learning,
             "learned": learned,

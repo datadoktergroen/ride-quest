@@ -176,3 +176,28 @@ def test_numpad_and_number_row_keys():
     assert parse_combo("num_divide") == ["num_divide"]
     assert parse_combo("shift+num1") == ["shift", "num1"]
     assert parse_combo("ctrl+pageup") == ["ctrl", "page_up"]
+
+
+def test_test_mode_lets_keys_through_briefly():
+    hub = make_hub()
+    hub.config["target_app"] = "Wow"
+    hub.focused = False
+    hub.config["mappings"] = {"a": "1"}
+    hub.on_button("a", True)
+    hub.on_button("a", False)
+    assert hub.keys.sent == []           # WoW not in front: held back
+    hub.ping_test_mode()
+    hub.on_button("a", True)
+    assert hub.keys.sent == ["↓1"]
+    hub.test_until = 0                   # test box lost focus
+    assert not hub._output_allowed()
+
+
+def test_menubar_title():
+    from ridequest.menubar import status_title
+    assert status_title(None) == "🚴 –"
+    assert status_title({"watts": None}) == "🚴 no trainer"
+    assert status_title({"watts": 50, "avg_watts": 48, "moving": False}) == "🧍 48 W"
+    assert status_title({"watts": 90, "avg_watts": 91, "moving": True, "walking": True}) == "🚶 91 W"
+    assert status_title({"watts": 200, "avg_watts": 195, "moving": True, "walking": False}) == "🏃 195 W"
+    assert status_title({"watts": 200, "avg_watts": 195, "paused": True}) == "⏸ 195 W"

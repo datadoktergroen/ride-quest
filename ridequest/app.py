@@ -4,6 +4,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import subprocess
+import sys
 import webbrowser
 from pathlib import Path
 
@@ -21,7 +23,9 @@ def build_app(hub: Hub, sim: dict | None) -> web.Application:
     async def index(_r):
         return web.FileResponse(WEB / "index.html")
 
-    async def state(_r):
+    async def state(r):
+        if r.query.get("test") == "1":
+            hub.ping_test_mode()
         return web.json_response(hub.snapshot())
 
     async def put_config(r):
@@ -95,10 +99,15 @@ async def amain(args):
     print(f"Ride Quest running — open {url}  (Ctrl+C to quit)")
     if not args.no_browser:
         webbrowser.open(url)
+    bar = None
+    if sys.platform == "darwin" and not args.no_menubar:
+        bar = subprocess.Popen([sys.executable, "-m", "ridequest.menubar", "--port", str(args.port)])
     try:
         await asyncio.gather(*tasks)
     finally:
         hub.keys.release_all()
+        if bar:
+            bar.terminate()
         await runner.cleanup()
 
 
@@ -108,6 +117,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="show keys in the UI but don't type them")
     ap.add_argument("--port", type=int, default=8777)
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--no-menubar", action="store_true", help="don't show watts in the macOS menu bar")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,

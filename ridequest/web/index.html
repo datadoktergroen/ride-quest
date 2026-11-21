@@ -61,6 +61,9 @@ input[type=range] { width: 100%; }
 .keyfield button { padding: 5px 8px; }
 .keyfield button.rec { background: var(--accent); border-color: var(--accent); color: #fff; }
 .bar .mark.run { background: var(--go); }
+.testpad { border: 2px dashed var(--line); border-radius: 10px; padding: 14px; min-height: 86px; cursor: pointer; outline: none; }
+.testpad:focus { border-color: var(--accent); border-style: solid; }
+.testpad .held { font-size: 22px; font-weight: 700; min-height: 30px; font-family: ui-monospace, Menlo, monospace; }
 .badge.walk { background: var(--accent); color: #fff; }
 </style>
 </head>
@@ -130,6 +133,16 @@ input[type=range] { width: 100%; }
       </div>
       <p class="hint">Click ⌨ and press a key or combo to record it, or type it: <code>1</code>, <code>space</code>, <code>shift+tab</code>, <code>num_divide</code>. Buttons are held as long as you hold them.
         Actions: <code>@harder</code>, <code>@easier</code> (resistance), <code>@pause</code>.</p>
+    </section>
+
+    <section class="panel wide">
+      <h2>Test your mapping</h2>
+      <div class="testpad" id="testPad" tabindex="0">
+        <div class="hint" id="testHint">Click here, then press controller buttons or pedal. The keys they send show up here instead of in WoW.</div>
+        <div class="held" id="testHeld"></div>
+        <div class="log" id="testLog"></div>
+      </div>
+      <p class="hint">Save first, so the test uses your latest mapping.</p>
     </section>
 
     <section class="panel wide">
@@ -240,6 +253,36 @@ window.addEventListener('keydown', e => {
 }, true);
 document.querySelectorAll('input.key').forEach(makeKeyField);
 
+// ---- test box: while it has focus, Ride Quest may type into this page ----
+const testPad = $('testPad'), testHeld = new Set(), testLog = [];
+const testActive = () => document.hasFocus() && document.activeElement === testPad && !recording;
+function comboName(e) {
+  const name = keyName(e);
+  if (!name) return null;
+  const mods = [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.shiftKey && 'shift', e.metaKey && 'cmd'].filter(Boolean);
+  return MODIFIER_CODES.test(e.code) ? null : [...mods.filter(m => m !== name), name].join('+');
+}
+function renderTest() {
+  $('testHeld').textContent = testHeld.size ? 'holding: ' + [...testHeld].join('  ') : '';
+  $('testLog').textContent = testLog.slice(-16).join('  ');
+}
+testPad.addEventListener('keydown', e => {
+  if (recording) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  const base = keyName(e), combo = comboName(e);
+  if (!base || !combo) return;
+  testHeld.add(base); testLog.push('↓' + combo); renderTest();
+});
+testPad.addEventListener('keyup', e => {
+  if (recording) return;
+  e.preventDefault();
+  const base = keyName(e);
+  if (!base) return;
+  testHeld.delete(base); testLog.push('↑' + base); renderTest();
+});
+testPad.addEventListener('blur', () => { testHeld.clear(); renderTest(); });
+
 function markDirty() { dirty = true; $('saveHint').textContent = 'Unsaved changes'; }
 document.querySelectorAll('section input').forEach(i => i.addEventListener('input', markDirty));
 
@@ -284,7 +327,7 @@ function renderSimButtons(buttons) {
 
 async function poll() {
   try {
-    const s = await fetch('/api/state').then(r => r.json());
+    const s = await fetch('/api/state' + (testActive() ? '?test=1' : '')).then(r => r.json());
     last = s;
     if (!cfg) { cfg = s.config; renderConfig(); }
     else if (!dirty) { cfg = s.config; $('grade').value = cfg.resistance.grade_percent; }
@@ -320,7 +363,11 @@ async function poll() {
     $('pauseBtn').textContent = s.paused ? 'Resume' : 'Pause';
     const w = $('focusWarn');
     w.style.display = s.focused ? 'none' : 'block';
-    w.textContent = `Keys are held back: “${s.front_app || '?'}” is in front, not “${s.config.target_app}”.`;
+    w.textContent = `Keys only go to “${s.config.target_app}” (now in front: “${s.front_app || '?'}”). To try a mapping here, click the test box below.`;
+    if (s.test_mode) { w.style.display = 'block'; w.textContent = 'Test mode: controller keys go to the test box below. Click anywhere else to stop.'; }
+    $('testHint').textContent = s.test_mode
+      ? 'Test mode on: press controller buttons or pedal.'
+      : 'Click here, then press controller buttons or pedal. The keys they send show up here instead of in WoW.';
     if (s.trusted === false) { w.style.display = 'block'; w.textContent = 'macOS is blocking typing: give the app that started Ride Quest Accessibility permission (System Settings → Privacy & Security → Accessibility), then restart Ride Quest.'; }
     if (s.dry_run) { w.style.display = 'block'; w.textContent = 'Dry run: keys are shown below but not typed.'; }
 
