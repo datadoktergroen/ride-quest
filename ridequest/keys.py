@@ -78,7 +78,7 @@ def frontmost_app() -> str:
 
 
 class KeyOutput:
-    """Press/release keys per *source* (a button or the movement engine).
+    """Press/release keys per *source* (one per controller button).
 
     Keys are reference counted, so two sources holding the same key don't release
     each other's press.

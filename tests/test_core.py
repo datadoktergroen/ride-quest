@@ -2,7 +2,7 @@ import struct
 import time
 
 from ridequest import protocol as p
-from ridequest.hub import Hub, MOVE_SOURCE
+from ridequest.hub import Hub
 from ridequest import config as config_mod
 
 
@@ -38,7 +38,7 @@ def test_ride_buttons_inverted_mask():
     all_released = 0xFFFFFFFF
     msg = bytes([p.MSG_RIDE]) + field_varint(1, all_released & ~0x10 & ~0x2000)
     kind, pressed, _ = p.decode_controller(msg)
-    assert kind == "ride" and pressed == {"a", "shift_up_right"}
+    assert kind == "ride" and pressed == {"a", "shift_down_right"}
     _, pressed, _ = p.decode_controller(bytes([p.MSG_RIDE]) + field_varint(1, all_released))
     assert pressed == set()
 
@@ -66,29 +66,12 @@ def test_grade_packet():
     assert p.ftms_set_grade(2.5) == bytes([0x11, 0, 0, 0xFA, 0x00, 40, 51])
 
 
-def make_hub():
+def make_hub(gate_open=True):
     import copy
     hub = Hub(copy.deepcopy(config_mod.DEFAULTS), dry_run=True)
     hub.config["target_app"] = ""
+    hub.gate_open = gate_open
     return hub
-
-
-def test_movement_threshold_and_hysteresis():
-    hub = make_hub()
-    hub.config["movement"]["threshold_watts"] = 100
-    t = time.monotonic()
-    for w in (150, 150, 150):
-        hub.on_power(w, 90)
-    hub._tick(t)
-    assert hub.moving and hub.keys.is_held(MOVE_SOURCE)
-    hub.power_samples.clear()
-    hub.on_power(92, 80)  # below 100 but within 15 W hysteresis -> keep moving
-    hub._tick(time.monotonic())
-    assert hub.moving
-    hub.power_samples.clear()
-    hub.on_power(60, 60)
-    hub._tick(time.monotonic())
-    assert not hub.moving and not hub.keys.is_held(MOVE_SOURCE)
 
 
 def test_button_hold_and_shared_keys():
@@ -115,7 +98,7 @@ def test_real_ride_samples():
     idle = "2308ffffffff0f1a04080010001a04080110001a04080210001a0408031000"
     assert p.decode_controller(bytes.fromhex(idle))[1] == set()
     assert p.decode_controller(bytes.fromhex(idle.replace("08ffffffff0f", "08feffffff0f")))[1] == {"left"}
-    assert p.decode_controller(bytes.fromhex(idle.replace("08ffffffff0f", "08ffbfffff0f")))[1] == {"shift_up_right"}
+    assert p.decode_controller(bytes.fromhex(idle.replace("08ffffffff0f", "08ffbfffff0f")))[1] == {"shift_down_right"}
     assert p.decode_controller(bytes.fromhex("2308ffffffff0f1a05080110c801"))[1] == {"paddle_right_out"}
     assert p.decode_controller(bytes.fromhex("191027"))[2] == 39
 
@@ -135,40 +118,6 @@ def _ride(hub, watts):
     hub.power_samples.clear()
     hub.on_power(watts, 80)
     hub._tick(time.monotonic())
-
-
-def test_walk_below_run_threshold_and_run_above():
-    hub = make_hub()  # defaults: move at 60 W, run at 120 W, hysteresis 15 W
-    _ride(hub, 80)
-    assert hub.moving and hub.walking
-    assert hub.keys.sent == ["↓w", "↓num_divide", "↑num_divide"]
-    _ride(hub, 115)  # below run threshold: keep walking
-    assert hub.walking
-    _ride(hub, 130)
-    assert not hub.walking and hub.keys.sent[-2:] == ["↓num_divide", "↑num_divide"]
-    _ride(hub, 110)  # within hysteresis below 120: keep running
-    assert not hub.walking
-    _ride(hub, 100)
-    assert hub.walking
-
-
-def test_no_toggle_while_unfocused_or_stopped():
-    hub = make_hub()
-    hub.focused = False
-    _ride(hub, 80)
-    assert not hub.walking and hub.keys.sent == []  # toggle waits until WoW is in front
-    hub.focused = True
-    _ride(hub, 80)
-    assert hub.walking
-    _ride(hub, 0)
-    assert not hub.moving and hub.walking  # standing still keeps the game in walk mode
-
-
-def test_walk_disabled_runs():
-    hub = make_hub()
-    hub.config["movement"]["walk_enabled"] = False
-    _ride(hub, 80)
-    assert hub.moving and not hub.walking and "↓num_divide" not in hub.keys.sent
 
 
 def test_numpad_and_number_row_keys():
@@ -197,7 +146,84 @@ def test_menubar_title():
     from ridequest.menubar import status_title
     assert status_title(None) == "🚴 –"
     assert status_title({"watts": None}) == "🚴 no trainer"
-    assert status_title({"watts": 50, "avg_watts": 48, "moving": False}) == "🧍 48 W"
-    assert status_title({"watts": 90, "avg_watts": 91, "moving": True, "walking": True}) == "🚶 91 W"
-    assert status_title({"watts": 200, "avg_watts": 195, "moving": True, "walking": False}) == "🏃 195 W"
+    assert status_title({"watts": 50, "avg_watts": 48, "gate_open": False}) == "⚪️ 48 W"
+    assert status_title({"watts": 90, "avg_watts": 91, "gate_open": True}) == "🟢 91 W"
     assert status_title({"watts": 200, "avg_watts": 195, "paused": True}) == "⏸ 195 W"
+
+
+
+
+def test_gate_opens_and_closes_with_hysteresis():
+    hub = make_hub(gate_open=False)
+    hub.config["gate"]["threshold_watts"] = 100
+    _ride(hub, 150)
+    assert hub.gate_open
+    _ride(hub, 92)   # within 15 W below the threshold: stays open
+    assert hub.gate_open
+    _ride(hub, 60)
+    assert not hub.gate_open
+
+
+def test_every_button_needs_the_gate():
+    hub = make_hub(gate_open=False)
+    hub.config["mappings"] = {"up": "w", "a": "1"}
+    hub.on_button("a", True)
+    hub.on_button("a", False)
+    assert hub.keys.sent == []          # not pedalling: nothing goes out
+    hub.on_button("up", True)           # hold forward, then start pedalling
+    _ride(hub, 100)
+    assert hub.keys.sent == ["↓w"]      # forward kicks in once the gate opens
+    _ride(hub, 0)
+    assert hub.keys.sent[-1] == "↑w"    # stop pedalling: forward stops
+    _ride(hub, 100)
+    assert hub.keys.sent[-1] == "↓w"    # still holding: moving again
+
+
+def test_old_movement_config_migrates_to_gate():
+    from ridequest.config import _migrate
+    saved = {"movement": {"enabled": True, "key": "w", "threshold_watts": 80, "walk_enabled": True}}
+    assert _migrate(saved) == {"gate": {"threshold_watts": 80}}
+
+
+def test_zero_smoothing_uses_latest_reading():
+    hub = make_hub(gate_open=False)
+    hub.config["gate"]["smoothing_seconds"] = 0
+    hub.on_power(120, 80)
+    hub._tick(time.monotonic() + 0.01)
+    assert hub.gate_open and hub.avg_watts == 120
+
+
+def test_unknown_ride_bits_still_show_up():
+    idle = "2308ffffffff0f1a04080010001a04080110001a04080210001a0408031000"
+    msg = bytes.fromhex(idle.replace("08ffffffff0f", "08fffffbff0f"))  # bit 0x10000 cleared
+    _, pressed, _ = p.decode_controller(msg)
+    assert pressed == {"button_0x10000"}
+
+
+def test_shifter_buttons_from_press_test():
+    # Press test on a real Ride: left 0x100/0x200/0x400, right 0x1000/0x2000/0x4000
+    names = {0x100: "shift_up_left", 0x200: "shift_down_left", 0x400: "third_left",
+             0x1000: "shift_up_right", 0x2000: "shift_down_right", 0x4000: "third_right"}
+    for bit, name in names.items():
+        msg = bytes([p.MSG_RIDE]) + field_varint(1, 0xFFFFFFFF & ~bit)
+        assert p.decode_controller(msg)[1] == {name}
+
+
+def test_gate_close_taps_stop_key_once():
+    hub = make_hub(gate_open=False)
+    hub.config["mappings"] = {}
+    _ride(hub, 100)
+    assert hub.gate_open and hub.keys.sent == []
+    _ride(hub, 0)
+    assert hub.keys.sent == ["↓w", "↑w"]      # autorun cancelled
+    _ride(hub, 0)
+    assert hub.keys.sent == ["↓w", "↑w"]      # only once per close
+
+
+def test_gate_close_no_stop_tap_outside_wow():
+    hub = make_hub(gate_open=False)
+    hub.config["target_app"] = "Wow"
+    hub.focused = False
+    _ride(hub, 100)
+    _ride(hub, 0)
+    assert hub.keys.sent == []

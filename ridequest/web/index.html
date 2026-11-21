@@ -60,11 +60,9 @@ input[type=range] { width: 100%; }
 .keyfield { display: inline-flex; gap: 4px; align-items: center; }
 .keyfield button { padding: 5px 8px; }
 .keyfield button.rec { background: var(--accent); border-color: var(--accent); color: #fff; }
-.bar .mark.run { background: var(--go); }
 .testpad { border: 2px dashed var(--line); border-radius: 10px; padding: 14px; min-height: 86px; cursor: pointer; outline: none; }
 .testpad:focus { border-color: var(--accent); border-style: solid; }
 .testpad .held { font-size: 22px; font-weight: 700; min-height: 30px; font-family: ui-monospace, Menlo, monospace; }
-.badge.walk { background: var(--accent); color: #fff; }
 </style>
 </head>
 <body>
@@ -83,13 +81,13 @@ input[type=range] { width: 100%; }
       <div class="power">
         <div class="watts"><span id="watts">–</span><small> W</small></div>
         <div class="sub">avg <span id="avg">0</span> W · <span id="cad">–</span> rpm</div>
-        <div class="badge" id="moveBadge">STANDING</div>
+        <div class="badge" id="moveBadge">PEDAL TO PLAY</div>
       </div>
-      <div class="bar"><div class="fill" id="fill"></div><div class="mark" id="mark"></div><div class="mark run" id="runMark"></div></div>
+      <div class="bar"><div class="fill" id="fill"></div><div class="mark" id="mark"></div></div>
       <div class="hint" id="barHint"></div>
       <div class="stats">
         <div><span class="hint">Session</span><b id="sElapsed">0:00</b></div>
-        <div><span class="hint">Moving</span><b id="sMoving">0:00</b></div>
+        <div><span class="hint">Gate open</span><b id="sMoving">0:00</b></div>
         <div><span class="hint">Work</span><b id="sKj">0 kJ</b></div>
         <div><span class="hint">Grade</span><b id="sGrade">–</b></div>
       </div>
@@ -104,17 +102,13 @@ input[type=range] { width: 100%; }
     </section>
 
     <section class="panel">
-      <h2>Movement</h2>
-      <label>Move by pedalling <input type="checkbox" id="mvEnabled"></label>
-      <label>Hold key while moving <input type="text" id="mvKey" class="key"></label>
-      <label>Start moving at or above (W) <input type="number" id="mvThreshold" min="0" step="5"></label>
-      <label>Walk below the run threshold <input type="checkbox" id="walkEnabled"></label>
-      <label>Run at or above (W) <input type="number" id="runThreshold" min="0" step="5"></label>
-      <label>WoW's Toggle Run/Walk key <input type="text" id="walkKey" class="key"></label>
-      <div class="row" style="margin-top:4px"><button id="resyncBtn">Game is running again</button>
-        <span class="hint">Use this if you toggled walk/run yourself.</span></div>
-      <label>Stop below threshold minus (W) <input type="number" id="mvHyst" min="0" step="5"></label>
-      <label>Average over (s) <input type="number" id="mvSmooth" min="0.5" step="0.5"></label>
+      <h2>Pedal gate</h2>
+      <p class="hint" style="margin-top:0">Controller keys only reach WoW while you pedal hard enough.</p>
+      <label>Open at or above (W) <input type="number" id="mvThreshold" min="0" step="5"></label>
+      <label>Close below threshold minus (W) <input type="number" id="mvHyst" min="0" step="5"></label>
+      <label>Average over (s) <input type="number" id="mvSmooth" min="0" step="0.5"></label>
+      <label>Tap when the gate closes <input type="text" id="stopKey" class="key"></label>
+      <p class="hint" style="margin:0">Stops WoW's autorun when you stop pedalling. Leave empty to turn off.</p>
       <h2 style="margin-top:16px">Trainer &amp; game</h2>
       <label>Resistance (grade %) <input type="number" id="grade" min="-10" max="20" step="0.5"></label>
       <label>Grade step for @harder/@easier <input type="number" id="gradeStep" min="0.5" step="0.5"></label>
@@ -138,7 +132,7 @@ input[type=range] { width: 100%; }
     <section class="panel wide">
       <h2>Test your mapping</h2>
       <div class="testpad" id="testPad" tabindex="0">
-        <div class="hint" id="testHint">Click here, then press controller buttons or pedal. The keys they send show up here instead of in WoW.</div>
+        <div class="hint" id="testHint">Click here, pedal above the gate, then press controller buttons. The keys they send show up here instead of in WoW.</div>
         <div class="held" id="testHeld"></div>
         <div class="log" id="testLog"></div>
       </div>
@@ -172,13 +166,9 @@ const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type'
 const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 function renderConfig() {
-  const m = cfg.movement;
-  $('mvEnabled').checked = m.enabled;
-  $('mvKey').value = m.key;
+  const m = cfg.gate;
   $('mvThreshold').value = m.threshold_watts;
-  $('walkEnabled').checked = m.walk_enabled;
-  $('runThreshold').value = m.run_threshold_watts;
-  $('walkKey').value = m.walk_toggle_key;
+  $('stopKey').value = m.stop_key || '';
   $('mvHyst').value = m.hysteresis_watts;
   $('mvSmooth').value = m.smoothing_seconds;
   $('grade').value = cfg.resistance.grade_percent;
@@ -292,12 +282,10 @@ function collect() {
   return {
     ...cfg,
     target_app: $('targetApp').value.trim(),
-    movement: {
-      enabled: $('mvEnabled').checked, key: $('mvKey').value.trim() || 'w',
+    gate: {
       threshold_watts: +$('mvThreshold').value, hysteresis_watts: +$('mvHyst').value,
       smoothing_seconds: +$('mvSmooth').value,
-      walk_enabled: $('walkEnabled').checked, run_threshold_watts: +$('runThreshold').value,
-      walk_toggle_key: $('walkKey').value.trim() || 'num_divide',
+      stop_key: $('stopKey').value.trim(),
     },
     resistance: {grade_percent: +$('grade').value, step_percent: +$('gradeStep').value},
     mappings,
@@ -307,7 +295,6 @@ function collect() {
 $('saveBtn').onclick = async () => { cfg = await post('/api/config', collect()); renderConfig(); $('saveHint').textContent = 'Saved'; };
 $('resetBtn').onclick = async () => { if (confirm('Reset all settings and mappings?')) { cfg = await post('/api/config/reset'); renderConfig(); } };
 $('learnBtn').onclick = async () => { await post('/api/learn'); $('learnHint').textContent = 'Press a button on the controller…'; };
-$('resyncBtn').onclick = () => post('/api/gait/resync');
 $('pauseBtn').onclick = () => post('/api/pause', {paused: !(last && last.paused)});
 
 $('simPower').oninput = e => { $('simW').textContent = e.target.value; post('/api/sim/power', {watts: +e.target.value}); };
@@ -332,24 +319,19 @@ async function poll() {
     if (!cfg) { cfg = s.config; renderConfig(); }
     else if (!dirty) { cfg = s.config; $('grade').value = cfg.resistance.grade_percent; }
 
-    const mv = s.config.movement, thr = mv.threshold_watts, run = mv.run_threshold_watts;
-    const max = Math.max(thr * 2, run * 1.5, 300);
+    const mv = s.config.gate, thr = mv.threshold_watts;
+    const max = Math.max(thr * 2, 300);
     $('watts').textContent = s.watts ?? '–';
     $('avg').textContent = s.avg_watts;
     $('cad').textContent = s.cadence == null ? '–' : Math.round(s.cadence);
     $('fill').style.width = Math.min(100, s.avg_watts / max * 100) + '%';
     $('mark').style.left = (thr / max * 100) + '%';
-    $('runMark').style.left = (run / max * 100) + '%';
-    $('runMark').style.display = mv.walk_enabled ? 'block' : 'none';
-    $('barHint').textContent = !mv.enabled ? 'Movement by pedalling is off'
-      : mv.walk_enabled ? `${mv.smoothing_seconds}s average: walk from ${thr} W (black line), run from ${run} W (green line)`
-      : `Holding “${mv.key}” while the ${mv.smoothing_seconds}s average is ≥ ${thr} W`;
+    $('barHint').textContent = `Controller keys work while the ${mv.smoothing_seconds}s average is ≥ ${thr} W (black line)`;
     const b = $('moveBadge');
-    const gait = s.walking ? 'WALKING' : (mv.walk_enabled ? 'RUNNING' : 'MOVING');
-    b.textContent = s.paused ? 'PAUSED' : s.moving ? gait : 'STANDING';
-    b.className = 'badge' + (s.moving && !s.paused ? (s.walking ? ' walk' : ' go') : '');
+    b.textContent = s.paused ? 'PAUSED' : s.gate_open ? 'GATE OPEN' : 'PEDAL TO PLAY';
+    b.className = 'badge' + (s.gate_open && !s.paused ? ' go' : '');
     $('sElapsed').textContent = fmt(s.stats.elapsed_s);
-    $('sMoving').textContent = fmt(s.stats.moving_s);
+    $('sMoving').textContent = fmt(s.stats.open_s);
     $('sKj').textContent = s.stats.kj + ' kJ';
     $('sGrade').textContent = s.trainer && s.trainer.control ? s.config.resistance.grade_percent + ' %' : 'n/a';
 
@@ -366,8 +348,8 @@ async function poll() {
     w.textContent = `Keys only go to “${s.config.target_app}” (now in front: “${s.front_app || '?'}”). To try a mapping here, click the test box below.`;
     if (s.test_mode) { w.style.display = 'block'; w.textContent = 'Test mode: controller keys go to the test box below. Click anywhere else to stop.'; }
     $('testHint').textContent = s.test_mode
-      ? 'Test mode on: press controller buttons or pedal.'
-      : 'Click here, then press controller buttons or pedal. The keys they send show up here instead of in WoW.';
+      ? 'Test mode on: pedal above the gate and press controller buttons.'
+      : 'Click here, pedal above the gate, then press controller buttons. The keys they send show up here instead of in WoW.';
     if (s.trusted === false) { w.style.display = 'block'; w.textContent = 'macOS is blocking typing: give the app that started Ride Quest Accessibility permission (System Settings → Privacy & Security → Accessibility), then restart Ride Quest.'; }
     if (s.dry_run) { w.style.display = 'block'; w.textContent = 'Dry run: keys are shown below but not typed.'; }
 

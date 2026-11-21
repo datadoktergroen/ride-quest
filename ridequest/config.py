@@ -10,30 +10,30 @@ CONFIG_PATH = Path.home() / ".ride-quest" / "config.json"
 #   @harder / @easier  -> raise / lower trainer resistance (simulated grade) by one step
 DEFAULTS = {
     "target_app": "Wow",  # macOS window owner name of WoW; keys only go out while this app is in front; "" = any app
-    "movement": {
-        "enabled": True,
-        "key": "w",
-        "threshold_watts": 60,          # start moving (walking) at this average power
+    # Pedalling is the gate: controller keys only go out while the average power
+    # is at or above the threshold. Below threshold minus hysteresis, it closes again.
+    "gate": {
+        "threshold_watts": 60,
         "hysteresis_watts": 15,
-        "smoothing_seconds": 2.0,
-        "walk_enabled": True,
-        "run_threshold_watts": 120,     # run at or above this, walk below it
-        "walk_toggle_key": "num_divide",  # WoW's default Toggle Run/Walk key (Numpad /)
+        "smoothing_seconds": 0.5,  # the Kickr sends 1 reading/s, so this means "latest reading"
+        "stop_key": "w",  # tapped when the gate closes: cancels autorun ("" = off)
     },
     "resistance": {"grade_percent": 1.0, "step_percent": 1.0},
     "mappings": {
         "left": "ctrl+t",   # bind WoW "Target Nearest Friendly" to Ctrl+T
         "right": "ctrl+y",  # bind an "accept quest" macro to Ctrl+Y (see README)
-        "up": "space",
+        "up": "w",          # forward (only while the gate is open)
         "down": "tab",
         "a": "1",
         "b": "2",
         "y": "3",
         "z": "4",
         "shift_up_right": "5",
-        "shift_down_right": "6",
+        "shift_down_right": "space",  # jump
         "shift_up_left": "@harder",
         "shift_down_left": "@easier",
+        "third_left": "",
+        "third_right": "ctrl+u",  # bind a /click StaticPopup1Button1 macro to Ctrl+U (confirm dialogs)
         "powerup_right": "g",
         "powerup_left": "shift+m",
         "paddle_left_out": "a",   # left front bar steers: push out = turn left
@@ -58,17 +58,25 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _migrate(saved: dict) -> dict:
+    """Older configs had pedal-to-move settings under "movement"; keep their thresholds."""
+    old = saved.pop("movement", None)
+    if isinstance(old, dict) and "gate" not in saved:
+        saved["gate"] = {k: old[k] for k in ("threshold_watts", "hysteresis_watts", "smoothing_seconds") if k in old}
+    return saved
+
+
 def load() -> dict:
     if CONFIG_PATH.exists():
         try:
-            return _merge(DEFAULTS, json.loads(CONFIG_PATH.read_text()))
+            return _merge(DEFAULTS, _migrate(json.loads(CONFIG_PATH.read_text())))
         except (OSError, json.JSONDecodeError):
             pass
     return copy.deepcopy(DEFAULTS)
 
 
 def save(cfg: dict) -> dict:
-    cfg = _merge(DEFAULTS, cfg)
+    cfg = _merge(DEFAULTS, _migrate(dict(cfg)))
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(json.dumps(cfg, indent=2))
     return cfg

@@ -1,4 +1,4 @@
-"""macOS menu bar item: live watts and gait, plus a small menu.
+"""macOS menu bar item: live watts and whether the pedal gate is open, plus a small menu.
 
 Runs as its own process (AppKit wants the main thread; Ride Quest's main thread runs
 asyncio) and reads the same /api/state the web page uses. It quits by itself once
@@ -35,9 +35,7 @@ def status_title(s: dict | None) -> str:
         return f"⏸ {s.get('avg_watts', 0)} W"
     if s.get("watts") is None:
         return "🚴 no trainer"
-    icon = "🧍"
-    if s.get("moving"):
-        icon = "🚶" if s.get("walking") else "🏃"
+    icon = "🟢" if s.get("gate_open") else "⚪️"
     return f"{icon} {s.get('avg_watts', 0)} W"
 
 
@@ -93,7 +91,7 @@ class Bar(NSObject):
             st = s.get("stats", {})
             self.detail.setTitle_(
                 f"{s.get('watts') or 0} W now · {round(cad) if cad else '–'} rpm · "
-                f"moving {st.get('moving_s', 0) // 60} min · {st.get('kj', 0)} kJ")
+                f"gate open {st.get('open_s', 0) // 60} min · {st.get('kj', 0)} kJ")
             self.pause_item.setTitle_("Resume keys" if s.get("paused") else "Pause keys")
         else:
             self.detail.setTitle_("Ride Quest not reachable")

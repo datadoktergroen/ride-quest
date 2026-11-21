@@ -1,4 +1,4 @@
-"""Central state: power -> movement, buttons -> keys, plus what the UI shows."""
+"""Central state: power opens the gate, buttons -> keys, plus what the UI shows."""
 from __future__ import annotations
 
 import asyncio
@@ -10,8 +10,6 @@ from . import config as config_mod
 from .keys import KeyOutput, accessibility_trusted, frontmost_app
 
 log = logging.getLogger("hub")
-MOVE_SOURCE = "__movement__"
-WALK_SOURCE = "__walk_toggle__"
 STALE_POWER_S = 3.0
 TEST_MODE_GRACE_S = 1.0  # the page re-confirms every 250 ms while its test box has focus
 
@@ -31,8 +29,7 @@ class Hub:
         self.cadence: float | None = None
         self.last_power_t = 0.0
         self.avg_watts = 0.0
-        self.moving = False
-        self.walking = False  # the mode we believe the game is in (starts running)
+        self.gate_open = False  # pedalling hard enough: controller keys may go out
 
         self.front_app = ""
         self.focused = True
@@ -46,7 +43,7 @@ class Hub:
         self.known_buttons: set[str] = set(cfg["mappings"])
 
         self.ride_start = time.monotonic()
-        self.moving_seconds = 0.0
+        self.open_seconds = 0.0
         self.work_joules = 0.0
         self._last_tick = time.monotonic()
 
@@ -168,7 +165,7 @@ class Hub:
         self.test_until = time.monotonic() + TEST_MODE_GRACE_S
 
     def _output_allowed(self) -> bool:
-        return not self.paused and (self.focused or self.test_mode())
+        return not self.paused and self.gate_open and (self.focused or self.test_mode())
 
     async def run(self):
         focus_check = 0.0
@@ -180,17 +177,15 @@ class Hub:
                 self.trusted = accessibility_trusted()
                 target = self.config["target_app"].strip().lower()
                 self.focused = not target or target in self.front_app.lower()
-            if not self._output_allowed():
-                self.keys.release_all()
             self._tick(now)
             await asyncio.sleep(0.1)
 
     def _tick(self, now: float):
         dt = now - self._last_tick
         self._last_tick = now
-        mv = self.config["movement"]
+        gate = self.config["gate"]
 
-        while self.power_samples and now - self.power_samples[0][0] > mv["smoothing_seconds"]:
+        while self.power_samples and now - self.power_samples[0][0] > gate["smoothing_seconds"]:
             self.power_samples.popleft()
         stale = now - self.last_power_t > STALE_POWER_S
         if stale:
@@ -198,46 +193,36 @@ class Hub:
             self.avg_watts = 0.0
         elif self.power_samples:
             self.avg_watts = sum(w for _, w in self.power_samples) / len(self.power_samples)
+        else:  # averaging window shorter than the trainer's 1 s updates: use the latest reading
+            self.avg_watts = float(self.watts or 0)
 
-        if self.avg_watts >= mv["threshold_watts"]:
-            self.moving = True
-        elif self.avg_watts < mv["threshold_watts"] - mv["hysteresis_watts"]:
-            self.moving = False
+        was_open = self.gate_open
+        if self.avg_watts >= gate["threshold_watts"]:
+            self.gate_open = True
+        elif self.avg_watts < gate["threshold_watts"] - gate["hysteresis_watts"]:
+            self.gate_open = False
+        just_closed = was_open and not self.gate_open
+        if self.gate_open != was_open:
+            self.events.appendleft("Gate open" if self.gate_open else "Gate closed: pedal to play")
 
         if not stale and self.watts:
             self.work_joules += self.watts * dt
-        if self.moving:
-            self.moving_seconds += dt
+        if self.gate_open:
+            self.open_seconds += dt
 
-        want = mv["enabled"] and self.moving and self._output_allowed()
-        held = self.keys.is_held(MOVE_SOURCE)
-        if want and not held:
-            self.keys.press(MOVE_SOURCE, mv["key"])
-        elif not want and held:
-            self.keys.release(MOVE_SOURCE)
-        if want:
-            self._update_gait(mv)
-
-    def _update_gait(self, mv: dict):
-        """Walk below the run threshold, run above it.
-
-        WoW only has a run/walk *toggle*, so we track the mode we put the game in
-        (it starts out running) and tap the toggle when the wanted mode changes.
-        """
-        if not mv.get("walk_enabled"):
-            want_walk = False
-        elif self.walking:  # stay walking until clearly above the run threshold
-            want_walk = self.avg_watts < mv["run_threshold_watts"]
+        if not self._output_allowed():
+            self.keys.release_all()  # gate closed, paused, or WoW not in front
+            stop_key = gate.get("stop_key", "")
+            if just_closed and stop_key and not self.paused and (self.focused or self.test_mode()):
+                # Releasing keys doesn't end WoW's autorun; a tap of a movement key does.
+                self.keys.tap("__gate_stop__", stop_key)
         else:
-            want_walk = self.avg_watts < mv["run_threshold_watts"] - mv["hysteresis_watts"]
-        if want_walk != self.walking:
-            self.keys.tap(WALK_SOURCE, mv["walk_toggle_key"])
-            self.walking = want_walk
-            self.events.appendleft("Walking" if want_walk else "Running")
-
-    def resync_gait(self):
-        """The player says the game is running now (e.g. after toggling by hand)."""
-        self.walking = False
+            # Buttons still held when the gate (re)opens or WoW comes back to the
+            # front start working again, so holding forward keeps you moving.
+            for button in sorted(self.pressed):
+                action = self.config["mappings"].get(button, "")
+                if action and not action.startswith("@") and not self.keys.is_held(f"btn:{button}"):
+                    self.keys.press(f"btn:{button}", action)
 
     def snapshot(self) -> dict:
         learned, self.learned = self.learned, None
@@ -248,8 +233,7 @@ class Hub:
             "watts": self.watts,
             "cadence": self.cadence,
             "avg_watts": round(self.avg_watts),
-            "moving": self.moving,
-            "walking": self.walking,
+            "gate_open": self.gate_open,
             "paused": self.paused,
             "front_app": self.front_app,
             "focused": self.focused,
@@ -264,7 +248,7 @@ class Hub:
             "events": list(self.events),
             "stats": {
                 "elapsed_s": round(time.monotonic() - self.ride_start),
-                "moving_s": round(self.moving_seconds),
+                "open_s": round(self.open_seconds),
                 "kj": round(self.work_joules / 1000, 1),
             },
             "config": self.config,

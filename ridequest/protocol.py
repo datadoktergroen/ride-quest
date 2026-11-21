@@ -130,6 +130,7 @@ MSG_CLICK = 0x37
 
 # Zwift Ride button bitmask. A bit is CLEARED while the button is pressed.
 RIDE_BUTTONS = {
+    # Verified on a real Zwift Ride: D-pad, A/B, and the three buttons by each shifter.
     0x00001: "left",
     0x00002: "up",
     0x00004: "right",
@@ -137,15 +138,15 @@ RIDE_BUTTONS = {
     0x00010: "a",
     0x00020: "b",
     0x00040: "y",
-    0x00100: "z",
-    0x00200: "shift_up_left",
-    0x00400: "shift_down_left",
-    0x00800: "powerup_left",
-    0x01000: "onoff_left",
-    0x02000: "shift_up_right",
-    0x04000: "shift_down_right",
-    0x10000: "powerup_right",
-    0x20000: "onoff_right",
+    0x00080: "z",                 # by pattern (A/B/Y/Z are 0x10-0x80)
+    0x00100: "shift_up_left",
+    0x00200: "shift_down_left",
+    0x00400: "third_left",
+    0x00800: "powerup_left",      # by pattern: 4th button of the left group
+    0x01000: "shift_up_right",
+    0x02000: "shift_down_right",
+    0x04000: "third_right",
+    0x08000: "powerup_right",     # by pattern: 4th button of the right group
 }
 RIDE_ANALOG_LOCATIONS = {0: "paddle_left", 1: "paddle_right"}
 ANALOG_THRESHOLD = 50  # analog range is roughly -100..100
@@ -187,9 +188,10 @@ def _decode_ride(body: bytes) -> set[str]:
     for field, wt, v in parse_protobuf(body):
         if field == 1 and wt == 0:
             mask = int(v)
-            for bit, name in RIDE_BUTTONS.items():
+            for i in range(32):  # idle is all ones, so any cleared bit is a pressed button
+                bit = 1 << i
                 if not mask & bit:
-                    pressed.add(name)
+                    pressed.add(RIDE_BUTTONS.get(bit, f"button_0x{bit:x}"))
         elif field == 3 and wt == 2:
             # One analog input per entry: {1: location, 2: zigzag value}. Seen on a real
             # Ride: location 0/1 = left/right brake-lever paddle, full pull = 100.

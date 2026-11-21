@@ -2,8 +2,7 @@
 
 Pedal your Zwift trainer to move in World of Warcraft. The Zwift controller buttons become your hotbar.
 
-- **Move:** while your average power stays at or above the threshold (default 60 W), Ride Quest holds `W`. If it drops more than the hysteresis (default 15 W) below the threshold, Ride Quest lets go.
-- **Walk or run:** below the run threshold (default 120 W) you walk, above it you run. WoW only has a run/walk *toggle* (default key Numpad /), so Ride Quest tracks the mode and taps the toggle when your power crosses the line. If you toggle it yourself in game, click **Game is running again** to resync.
+- **Pedal gate:** the controller only works while you pedal. When your average power is at or above the threshold (default 60 W), button presses reach WoW. Drop more than 15 W below it and every key is released. Forward is just a button (`w` on the D-pad up), so holding it while pedalling moves you, and easing off stops you.
 - **Act:** each controller button sends a key or key combo of your choice. The key stays down for as long as you hold the button, so a D-pad mapped to `A`/`D` steers.
 - **Resistance:** if the trainer supports FTMS control, you can set a simulated grade. Map two buttons to `@harder` and `@easier` and they work like gears.
 - **Safety:** keys only go out while the target app (default `Wow`, the name macOS gives the WoW window) is in front. Switch to another app and Ride Quest releases every key.
@@ -63,7 +62,8 @@ Ride Quest sends keys; WoW decides what they do. Set these up once in game:
 | Right front bar | `F` | Key Bindings → Targeting → **Interact With Target** = F |
 | Left D-pad ◀ | `Ctrl+T` | Key Bindings → Targeting → **Target Nearest Friendly** = Ctrl+T |
 | Left D-pad ▶ | `Ctrl+Y` | the **Accept** macro below |
-| Pedalling 60–180 W | `Numpad /` | **Toggle Run/Walk** (bound to Numpad / by default) |
+| Left D-pad ▲ | `W` | Move forward (default) |
+| Right third button | `Ctrl+U` | the **Confirm** macro below |
 
 **Accept macro.** Type `/macro`, click New, name it `Accept`, pick any icon, and paste:
 
@@ -78,3 +78,19 @@ This accepts a quest, continues a turn-in, and completes it. A quest with a rewa
 ```
 /run SetBindingMacro("CTRL-Y","Accept") SaveBindings(GetCurrentBindingSet())
 ```
+
+**Confirm macro.** WoW has no key binding for the Accept / Yes / Okay button of pop-up dialogs. Make a macro named `Confirm` with:
+
+```
+/click StaticPopup1Button1
+```
+
+and bind it to Ctrl+U by typing once in chat:
+
+```
+/run SetBindingMacro("CTRL-U","Confirm") SaveBindings(GetCurrentBindingSet())
+```
+
+Escape cancels a dialog, so map another button to `esc` if you want both.
+
+**Stopping autorun.** When you stop pedalling, Ride Quest releases every key and taps `W` once (the "Tap when the gate closes" setting). That tap ends WoW's autorun.

@@ -26,6 +26,15 @@ _h = logging.FileHandler(_raw_path)
 _h.setFormatter(logging.Formatter("%(asctime)s.%(msecs)03d %(message)s", "%H:%M:%S"))
 raw_log.addHandler(_h)
 
+# Trainer samples with timestamps, to compare how fast power and cadence react:
+# ~/.ride-quest/trainer.log
+trainer_log = logging.getLogger("trainer")
+trainer_log.propagate = False
+trainer_log.setLevel(logging.INFO)
+_t = logging.FileHandler(_raw_path.parent / "trainer.log")
+_t.setFormatter(logging.Formatter("%(asctime)s.%(msecs)03d %(message)s", "%H:%M:%S"))
+trainer_log.addHandler(_t)
+
 TRAINER_SERVICES = {p.FTMS_SERVICE, p.CPS_SERVICE}
 CONTROLLER_NAME_PREFIXES = ("zwift ride", "zwift play", "zwift click", "sf2")
 
@@ -161,6 +170,7 @@ class DeviceLink:
 
     def _on_ftms(self, _c, data: bytearray):
         power, cadence = p.parse_ftms_indoor_bike(bytes(data))
+        trainer_log.info("FTMS power=%s cadence=%s", power, cadence)
         if power is not None:
             self.hub.on_power(power, cadence)
 
@@ -178,6 +188,8 @@ class DeviceLink:
         kind, pressed, battery = p.decode_controller(data)
         if data[:1] != bytes([p.MSG_TRAINER_DATA]):
             raw_log.info("%s %s %s", self.addr[:8], self.name, data.hex(" "))
+        else:
+            trainer_log.info("ZWIFT %s", data.hex(" "))
         if battery is not None:
             self.hub.controller_battery(self.addr, battery)
         if pressed is None:
