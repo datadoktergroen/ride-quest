@@ -57,6 +57,11 @@ td.btn { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
 .simbtns { display: flex; flex-wrap: wrap; gap: 6px; }
 .simbtns button { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 input[type=range] { width: 100%; }
+.keyfield { display: inline-flex; gap: 4px; align-items: center; }
+.keyfield button { padding: 5px 8px; }
+.keyfield button.rec { background: var(--accent); border-color: var(--accent); color: #fff; }
+.bar .mark.run { background: var(--go); }
+.badge.walk { background: var(--accent); color: #fff; }
 </style>
 </head>
 <body>
@@ -77,7 +82,7 @@ input[type=range] { width: 100%; }
         <div class="sub">avg <span id="avg">0</span> W · <span id="cad">–</span> rpm</div>
         <div class="badge" id="moveBadge">STANDING</div>
       </div>
-      <div class="bar"><div class="fill" id="fill"></div><div class="mark" id="mark"></div></div>
+      <div class="bar"><div class="fill" id="fill"></div><div class="mark" id="mark"></div><div class="mark run" id="runMark"></div></div>
       <div class="hint" id="barHint"></div>
       <div class="stats">
         <div><span class="hint">Session</span><b id="sElapsed">0:00</b></div>
@@ -98,8 +103,13 @@ input[type=range] { width: 100%; }
     <section class="panel">
       <h2>Movement</h2>
       <label>Move by pedalling <input type="checkbox" id="mvEnabled"></label>
-      <label>Hold key while moving <input type="text" id="mvKey"></label>
-      <label>Move at or above (W) <input type="number" id="mvThreshold" min="0" step="5"></label>
+      <label>Hold key while moving <input type="text" id="mvKey" class="key"></label>
+      <label>Start moving at or above (W) <input type="number" id="mvThreshold" min="0" step="5"></label>
+      <label>Walk below the run threshold <input type="checkbox" id="walkEnabled"></label>
+      <label>Run at or above (W) <input type="number" id="runThreshold" min="0" step="5"></label>
+      <label>WoW's Toggle Run/Walk key <input type="text" id="walkKey" class="key"></label>
+      <div class="row" style="margin-top:4px"><button id="resyncBtn">Game is running again</button>
+        <span class="hint">Use this if you toggled walk/run yourself.</span></div>
       <label>Stop below threshold minus (W) <input type="number" id="mvHyst" min="0" step="5"></label>
       <label>Average over (s) <input type="number" id="mvSmooth" min="0.5" step="0.5"></label>
       <h2 style="margin-top:16px">Trainer &amp; game</h2>
@@ -118,7 +128,7 @@ input[type=range] { width: 100%; }
         <button id="learnBtn">Learn a button</button>
         <span class="hint" id="learnHint"></span>
       </div>
-      <p class="hint">Keys: <code>1</code>, <code>space</code>, <code>shift+tab</code>, <code>ctrl+f1</code>. Buttons are held as long as you hold them.
+      <p class="hint">Click ⌨ and press a key or combo to record it, or type it: <code>1</code>, <code>space</code>, <code>shift+tab</code>, <code>num_divide</code>. Buttons are held as long as you hold them.
         Actions: <code>@harder</code>, <code>@easier</code> (resistance), <code>@pause</code>.</p>
     </section>
 
@@ -153,6 +163,9 @@ function renderConfig() {
   $('mvEnabled').checked = m.enabled;
   $('mvKey').value = m.key;
   $('mvThreshold').value = m.threshold_watts;
+  $('walkEnabled').checked = m.walk_enabled;
+  $('runThreshold').value = m.run_threshold_watts;
+  $('walkKey').value = m.walk_toggle_key;
   $('mvHyst').value = m.hysteresis_watts;
   $('mvSmooth').value = m.smoothing_seconds;
   $('grade').value = cfg.resistance.grade_percent;
@@ -166,14 +179,66 @@ function renderConfig() {
 function addRow(button, action) {
   const tr = document.createElement('tr');
   tr.dataset.button = button;
-  tr.innerHTML = `<td class="btn"></td><td><input type="text"></td><td><button title="Remove">✕</button></td>`;
+  tr.innerHTML = `<td class="btn"></td><td><input type="text" class="key"></td><td><button class="del" title="Remove">✕</button></td>`;
   tr.children[0].textContent = button;
   const inp = tr.querySelector('input'); inp.value = action;
   inp.addEventListener('input', markDirty);
-  tr.querySelector('button').onclick = () => { tr.remove(); markDirty(); };
+  makeKeyField(inp);
+  tr.querySelector('button.del').onclick = () => { tr.remove(); markDirty(); };
   $('maps').appendChild(tr);
   return inp;
 }
+
+// ---- record a key by pressing it ----
+const CODE_NAMES = {Space: 'space', Tab: 'tab', Enter: 'enter', Escape: 'esc', Backspace: 'backspace',
+  Delete: 'delete', ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown',
+  NumpadDivide: 'num_divide', NumpadMultiply: 'num_multiply', NumpadSubtract: 'num_minus',
+  NumpadAdd: 'num_plus', NumpadEnter: 'num_enter', NumpadDecimal: 'num_decimal', NumpadEqual: 'num_equals'};
+const MODIFIER_CODES = /^(Shift|Control|Alt|Meta|OS)(Left|Right)?$|^CapsLock$|^Fn$/;
+
+function keyName(e) {
+  const c = e.code;
+  if (CODE_NAMES[c]) return CODE_NAMES[c];
+  if (/^Key[A-Z]$/.test(c)) return c.slice(3).toLowerCase();   // layout-independent letters
+  if (/^Digit\d$/.test(c)) return c.slice(5);                   // number row, also with shift
+  if (/^Numpad\d$/.test(c)) return 'num' + c.slice(6);
+  if (/^F([1-9]|1[0-2])$/.test(c)) return c.toLowerCase();
+  if (e.key && e.key.length === 1) return e.key.toLowerCase();
+  return null;
+}
+
+let recording = null;  // {input, button}
+function stopRecording() {
+  if (!recording) return;
+  recording.button.classList.remove('rec'); recording.button.textContent = '⌨';
+  recording = null;
+}
+function makeKeyField(input) {
+  const wrap = document.createElement('span'); wrap.className = 'keyfield';
+  input.replaceWith(wrap); wrap.appendChild(input);
+  const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = '⌨';
+  btn.title = 'Record: click, then press the key or combo';
+  btn.onclick = () => {
+    const same = recording && recording.button === btn;
+    stopRecording();
+    if (same) return;
+    recording = {input, button: btn};
+    btn.classList.add('rec'); btn.textContent = 'press…';
+  };
+  wrap.appendChild(btn);
+}
+window.addEventListener('keydown', e => {
+  if (!recording) return;
+  e.preventDefault(); e.stopPropagation();
+  if (MODIFIER_CODES.test(e.code)) return;  // wait for the real key
+  const name = keyName(e);
+  if (!name) return;
+  const mods = [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.shiftKey && 'shift', e.metaKey && 'cmd'].filter(Boolean);
+  recording.input.value = [...mods, name].join('+');
+  stopRecording(); markDirty();
+}, true);
+document.querySelectorAll('input.key').forEach(makeKeyField);
 
 function markDirty() { dirty = true; $('saveHint').textContent = 'Unsaved changes'; }
 document.querySelectorAll('section input').forEach(i => i.addEventListener('input', markDirty));
@@ -188,6 +253,8 @@ function collect() {
       enabled: $('mvEnabled').checked, key: $('mvKey').value.trim() || 'w',
       threshold_watts: +$('mvThreshold').value, hysteresis_watts: +$('mvHyst').value,
       smoothing_seconds: +$('mvSmooth').value,
+      walk_enabled: $('walkEnabled').checked, run_threshold_watts: +$('runThreshold').value,
+      walk_toggle_key: $('walkKey').value.trim() || 'num_divide',
     },
     resistance: {grade_percent: +$('grade').value, step_percent: +$('gradeStep').value},
     mappings,
@@ -197,6 +264,7 @@ function collect() {
 $('saveBtn').onclick = async () => { cfg = await post('/api/config', collect()); renderConfig(); $('saveHint').textContent = 'Saved'; };
 $('resetBtn').onclick = async () => { if (confirm('Reset all settings and mappings?')) { cfg = await post('/api/config/reset'); renderConfig(); } };
 $('learnBtn').onclick = async () => { await post('/api/learn'); $('learnHint').textContent = 'Press a button on the controller…'; };
+$('resyncBtn').onclick = () => post('/api/gait/resync');
 $('pauseBtn').onclick = () => post('/api/pause', {paused: !(last && last.paused)});
 
 $('simPower').oninput = e => { $('simW').textContent = e.target.value; post('/api/sim/power', {watts: +e.target.value}); };
@@ -221,18 +289,22 @@ async function poll() {
     if (!cfg) { cfg = s.config; renderConfig(); }
     else if (!dirty) { cfg = s.config; $('grade').value = cfg.resistance.grade_percent; }
 
-    const thr = s.config.movement.threshold_watts, max = Math.max(thr * 2, 300);
+    const mv = s.config.movement, thr = mv.threshold_watts, run = mv.run_threshold_watts;
+    const max = Math.max(thr * 2, run * 1.5, 300);
     $('watts').textContent = s.watts ?? '–';
     $('avg').textContent = s.avg_watts;
     $('cad').textContent = s.cadence == null ? '–' : Math.round(s.cadence);
     $('fill').style.width = Math.min(100, s.avg_watts / max * 100) + '%';
     $('mark').style.left = (thr / max * 100) + '%';
-    $('barHint').textContent = s.config.movement.enabled
-      ? `Holding “${s.config.movement.key}” while the ${s.config.movement.smoothing_seconds}s average is ≥ ${thr} W`
-      : 'Movement by pedalling is off';
+    $('runMark').style.left = (run / max * 100) + '%';
+    $('runMark').style.display = mv.walk_enabled ? 'block' : 'none';
+    $('barHint').textContent = !mv.enabled ? 'Movement by pedalling is off'
+      : mv.walk_enabled ? `${mv.smoothing_seconds}s average: walk from ${thr} W (black line), run from ${run} W (green line)`
+      : `Holding “${mv.key}” while the ${mv.smoothing_seconds}s average is ≥ ${thr} W`;
     const b = $('moveBadge');
-    b.textContent = s.paused ? 'PAUSED' : s.moving ? 'MOVING' : 'STANDING';
-    b.className = 'badge' + (s.moving && !s.paused ? ' go' : '');
+    const gait = s.walking ? 'WALKING' : (mv.walk_enabled ? 'RUNNING' : 'MOVING');
+    b.textContent = s.paused ? 'PAUSED' : s.moving ? gait : 'STANDING';
+    b.className = 'badge' + (s.moving && !s.paused ? (s.walking ? ' walk' : ' go') : '');
     $('sElapsed').textContent = fmt(s.stats.elapsed_s);
     $('sMoving').textContent = fmt(s.stats.moving_s);
     $('sKj').textContent = s.stats.kj + ' kJ';

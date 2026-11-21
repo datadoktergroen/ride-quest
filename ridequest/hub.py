@@ -11,6 +11,7 @@ from .keys import KeyOutput, accessibility_trusted, frontmost_app
 
 log = logging.getLogger("hub")
 MOVE_SOURCE = "__movement__"
+WALK_SOURCE = "__walk_toggle__"
 STALE_POWER_S = 3.0
 
 
@@ -30,6 +31,7 @@ class Hub:
         self.last_power_t = 0.0
         self.avg_watts = 0.0
         self.moving = False
+        self.walking = False  # the mode we believe the game is in (starts running)
 
         self.front_app = ""
         self.focused = True
@@ -204,6 +206,29 @@ class Hub:
             self.keys.press(MOVE_SOURCE, mv["key"])
         elif not want and held:
             self.keys.release(MOVE_SOURCE)
+        if want:
+            self._update_gait(mv)
+
+    def _update_gait(self, mv: dict):
+        """Walk below the run threshold, run above it.
+
+        WoW only has a run/walk *toggle*, so we track the mode we put the game in
+        (it starts out running) and tap the toggle when the wanted mode changes.
+        """
+        if not mv.get("walk_enabled"):
+            want_walk = False
+        elif self.walking:  # stay walking until clearly above the run threshold
+            want_walk = self.avg_watts < mv["run_threshold_watts"]
+        else:
+            want_walk = self.avg_watts < mv["run_threshold_watts"] - mv["hysteresis_watts"]
+        if want_walk != self.walking:
+            self.keys.tap(WALK_SOURCE, mv["walk_toggle_key"])
+            self.walking = want_walk
+            self.events.appendleft("Walking" if want_walk else "Running")
+
+    def resync_gait(self):
+        """The player says the game is running now (e.g. after toggling by hand)."""
+        self.walking = False
 
     def snapshot(self) -> dict:
         learned, self.learned = self.learned, None
@@ -215,6 +240,7 @@ class Hub:
             "cadence": self.cadence,
             "avg_watts": round(self.avg_watts),
             "moving": self.moving,
+            "walking": self.walking,
             "paused": self.paused,
             "front_app": self.front_app,
             "focused": self.focused,

@@ -2,7 +2,8 @@
 
 Pedal your Zwift trainer to move in World of Warcraft. The Zwift controller buttons become your hotbar.
 
-- **Move:** while your average power stays at or above the threshold (default 100 W), Ride Quest holds `W`. If it drops more than the hysteresis (default 15 W) below the threshold, Ride Quest lets go.
+- **Move:** while your average power stays at or above the threshold (default 60 W), Ride Quest holds `W`. If it drops more than the hysteresis (default 15 W) below the threshold, Ride Quest lets go.
+- **Walk or run:** below the run threshold (default 120 W) you walk, above it you run. WoW only has a run/walk *toggle* (default key Numpad /), so Ride Quest tracks the mode and taps the toggle when your power crosses the line. If you toggle it yourself in game, click **Game is running again** to resync.
 - **Act:** each controller button sends a key or key combo of your choice. The key stays down for as long as you hold the button, so a D-pad mapped to `A`/`D` steers.
 - **Resistance:** if the trainer supports FTMS control, you can set a simulated grade. Map two buttons to `@harder` and `@easier` and they work like gears.
 - **Safety:** keys only go out while the target app (default `Wow`, the name macOS gives the WoW window) is in front. Switch to another app and Ride Quest releases every key.
@@ -41,9 +42,9 @@ The app that launches Ride Quest needs two permissions: Terminal, iTerm, or whic
 
 ## Mapping buttons
 
-Click **Learn a button** and press a controller button. Its ID shows up in the table, and you type a key next to it:
+Click **Learn a button** and press a controller button. Its ID shows up in the table. Then click ⌨ next to it and press the key or combo you want, or type it:
 
-- `1`, `space`, `tab`, `shift+tab`, `ctrl+f1`
+- `1`, `space`, `tab`, `shift+tab`, `ctrl+f1`, numpad keys like `num_divide` or `num1`
 - `@harder` / `@easier`: resistance up or down
 - `@pause`: stop and resume all output
 

@@ -26,6 +26,14 @@ ALIASES = {
 # macOS virtual key codes for the top number row (kVK_ANSI_*).
 MAC_NUMBER_ROW = {"1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "6": 22, "7": 26, "8": 28, "9": 25, "0": 29}
 
+# Numeric keypad keys (kVK_ANSI_Keypad*). Laptops have no keypad, but WoW binds some
+# defaults there (Toggle Run/Walk = Numpad /), and macOS still accepts these codes.
+MAC_NUMPAD = {
+    **{f"num{d}": vk for d, vk in zip("0123456789", (82, 83, 84, 85, 86, 87, 88, 89, 91, 92))},
+    "num_divide": 75, "num_multiply": 67, "num_minus": 78, "num_plus": 69,
+    "num_enter": 76, "num_decimal": 65, "num_equals": 81, "num_clear": 71,
+}
+
 
 def parse_combo(combo: str) -> list[str]:
     """'shift+1' -> ['shift', '1']. Empty string -> []."""
@@ -34,6 +42,8 @@ def parse_combo(combo: str) -> list[str]:
     for part in parts:
         if part in ALIASES:
             out.append(ALIASES[part])
+        elif part in MAC_NUMPAD:
+            out.append(part)
         elif len(part) == 1:
             out.append(part)
         else:
@@ -86,6 +96,8 @@ class KeyOutput:
             # Looking digits up by character yields the numeric keypad codes, which
             # games bind separately (NUMPAD1 vs 1). Send the number-row keys instead.
             return KeyCode.from_vk(MAC_NUMBER_ROW[k])
+        if k in MAC_NUMPAD:
+            return KeyCode.from_vk(MAC_NUMPAD[k])
         if len(k) == 1:
             return KeyCode.from_char(k)
         return getattr(Key, k)

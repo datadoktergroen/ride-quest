@@ -40,6 +40,10 @@ def build_app(hub: Hub, sim: dict | None) -> web.Application:
         hub.set_paused(bool((await r.json()).get("paused")))
         return web.json_response({"ok": True})
 
+    async def gait_resync(_r):
+        hub.resync_gait()
+        return web.json_response({"ok": True})
+
     async def sim_power(r):
         if sim is None:
             raise web.HTTPNotFound()
@@ -59,6 +63,7 @@ def build_app(hub: Hub, sim: dict | None) -> web.Application:
     app.router.add_post("/api/config/reset", reset_config)
     app.router.add_post("/api/learn", learn)
     app.router.add_post("/api/pause", pause)
+    app.router.add_post("/api/gait/resync", gait_resync)
     app.router.add_post("/api/sim/power", sim_power)
     app.router.add_post("/api/sim/button", sim_button)
     return app

@@ -75,6 +75,7 @@ def make_hub():
 
 def test_movement_threshold_and_hysteresis():
     hub = make_hub()
+    hub.config["movement"]["threshold_watts"] = 100
     t = time.monotonic()
     for w in (150, 150, 150):
         hub.on_power(w, 90)
@@ -128,3 +129,50 @@ def test_two_controllers_report_one_press():
     assert hub.keys.sent == ["↓1"]
     hub.on_device_button("right", "a", False)
     assert hub.keys.sent == ["↓1", "↑1"]
+
+
+def _ride(hub, watts):
+    hub.power_samples.clear()
+    hub.on_power(watts, 80)
+    hub._tick(time.monotonic())
+
+
+def test_walk_below_run_threshold_and_run_above():
+    hub = make_hub()  # defaults: move at 60 W, run at 120 W, hysteresis 15 W
+    _ride(hub, 80)
+    assert hub.moving and hub.walking
+    assert hub.keys.sent == ["↓w", "↓num_divide", "↑num_divide"]
+    _ride(hub, 115)  # below run threshold: keep walking
+    assert hub.walking
+    _ride(hub, 130)
+    assert not hub.walking and hub.keys.sent[-2:] == ["↓num_divide", "↑num_divide"]
+    _ride(hub, 110)  # within hysteresis below 120: keep running
+    assert not hub.walking
+    _ride(hub, 100)
+    assert hub.walking
+
+
+def test_no_toggle_while_unfocused_or_stopped():
+    hub = make_hub()
+    hub.focused = False
+    _ride(hub, 80)
+    assert not hub.walking and hub.keys.sent == []  # toggle waits until WoW is in front
+    hub.focused = True
+    _ride(hub, 80)
+    assert hub.walking
+    _ride(hub, 0)
+    assert not hub.moving and hub.walking  # standing still keeps the game in walk mode
+
+
+def test_walk_disabled_runs():
+    hub = make_hub()
+    hub.config["movement"]["walk_enabled"] = False
+    _ride(hub, 80)
+    assert hub.moving and not hub.walking and "↓num_divide" not in hub.keys.sent
+
+
+def test_numpad_and_number_row_keys():
+    from ridequest.keys import parse_combo
+    assert parse_combo("num_divide") == ["num_divide"]
+    assert parse_combo("shift+num1") == ["shift", "num1"]
+    assert parse_combo("ctrl+pageup") == ["ctrl", "page_up"]

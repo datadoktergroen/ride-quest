@@ -13,14 +13,17 @@ DEFAULTS = {
     "movement": {
         "enabled": True,
         "key": "w",
-        "threshold_watts": 100,
+        "threshold_watts": 60,          # start moving (walking) at this average power
         "hysteresis_watts": 15,
         "smoothing_seconds": 2.0,
+        "walk_enabled": True,
+        "run_threshold_watts": 120,     # run at or above this, walk below it
+        "walk_toggle_key": "num_divide",  # WoW's default Toggle Run/Walk key (Numpad /)
     },
     "resistance": {"grade_percent": 1.0, "step_percent": 1.0},
     "mappings": {
-        "left": "a",
-        "right": "d",
+        "left": "",
+        "right": "",
         "up": "space",
         "down": "tab",
         "a": "1",
@@ -31,12 +34,12 @@ DEFAULTS = {
         "shift_down_right": "6",
         "shift_up_left": "@harder",
         "shift_down_left": "@easier",
-        "powerup_right": "f",
+        "powerup_right": "g",
         "powerup_left": "shift+m",
-        "paddle_left_in": "q",
-        "paddle_left_out": "r",
-        "paddle_right_in": "e",
-        "paddle_right_out": "t",
+        "paddle_left_out": "a",   # left front bar steers: push out = turn left
+        "paddle_left_in": "d",    #                         push in  = turn right
+        "paddle_right_in": "f",   # right front bar: bind WoW's "Interact With Target" to F
+        "paddle_right_out": "f",
     },
     "trainer_name_filter": "",
     "controller_name_filter": "",
