@@ -70,7 +70,7 @@ def make_hub(gate_open=True):
     import copy
     hub = Hub(copy.deepcopy(config_mod.DEFAULTS), dry_run=True)
     hub.config["target_app"] = ""
-    hub.gate_open = gate_open
+    hub.gate.open = gate_open
     return hub
 
 
@@ -115,7 +115,6 @@ def test_two_controllers_report_one_press():
 
 
 def _ride(hub, watts):
-    hub.power_samples.clear()
     hub.on_power(watts, 80)
     hub._tick(time.monotonic())
 
@@ -153,17 +152,6 @@ def test_menubar_title():
 
 
 
-def test_gate_opens_and_closes_with_hysteresis():
-    hub = make_hub(gate_open=False)
-    hub.config["gate"]["threshold_watts"] = 100
-    _ride(hub, 150)
-    assert hub.gate_open
-    _ride(hub, 92)   # within 15 W below the threshold: stays open
-    assert hub.gate_open
-    _ride(hub, 60)
-    assert not hub.gate_open
-
-
 def test_every_button_needs_the_gate():
     hub = make_hub(gate_open=False)
     hub.config["mappings"] = {"up": "w", "a": "1"}
@@ -177,20 +165,6 @@ def test_every_button_needs_the_gate():
     assert hub.keys.sent[-1] == "↑w"    # stop pedalling: forward stops
     _ride(hub, 100)
     assert hub.keys.sent[-1] == "↓w"    # still holding: moving again
-
-
-def test_old_movement_config_migrates_to_gate():
-    from ridequest.config import _migrate
-    saved = {"movement": {"enabled": True, "key": "w", "threshold_watts": 80, "walk_enabled": True}}
-    assert _migrate(saved) == {"gate": {"threshold_watts": 80}}
-
-
-def test_zero_smoothing_uses_latest_reading():
-    hub = make_hub(gate_open=False)
-    hub.config["gate"]["smoothing_seconds"] = 0
-    hub.on_power(120, 80)
-    hub._tick(time.monotonic() + 0.01)
-    assert hub.gate_open and hub.avg_watts == 120
 
 
 def test_unknown_ride_bits_still_show_up():
@@ -227,3 +201,64 @@ def test_gate_close_no_stop_tap_outside_wow():
     _ride(hub, 100)
     _ride(hub, 0)
     assert hub.keys.sent == []
+
+
+# ---- staged power gate -------------------------------------------------------
+
+from ridequest.gate import PowerGate
+
+GATE = {"ftp_watts": 200, "start_rise_watts_per_s": 50, "start_baseline_factor": 1.5,
+        "stop_drop_ratio": 0.5, "stages": [[3, 0.90], [15, 0.80], [30, 0.70]]}
+
+
+def feed(gate, watts_per_second, t0=0.0):
+    """One reading per second, like the Kickr. Returns the events with their times."""
+    out = []
+    for k, w in enumerate(watts_per_second):
+        e = gate.on_reading(t0 + k, w, GATE)
+        if e:
+            out.append((k, e))
+    return out
+
+
+def test_gate_opens_on_sharp_rise_from_standstill():
+    # a real start from the ride log: 1 -> 104 -> 211
+    assert feed(PowerGate(), [0, 0, 1, 104, 211]) == [(3, "open")]
+
+
+def test_gate_ignores_wobble_at_a_soft_pedal_baseline():
+    ramp = [0, 40, 80, 120, 150, 150, 150]      # easing up to a 150 W baseline: never +50 W/s
+    # +60 W/s, but 210 W is under 1.5x the 150 W baseline (225): no start
+    assert feed(PowerGate(), ramp + [210, 150]) == []
+    # a real burst from that baseline: 150 -> 240 opens
+    assert feed(PowerGate(), ramp + [240]) == [(7, "open")]
+
+
+def test_gate_closes_on_sharp_drop():
+    # a real stop from the ride log: ... 196, 213 -> 138? no: 213 -> 81 is a drop
+    g = PowerGate()
+    assert feed(g, [0, 250, 260, 255, 250, 81, 0]) == [(1, "open"), (5, "close")]
+    assert "sharp drop" in g.last_reason
+
+
+def test_gate_stage_bars():
+    g = PowerGate()
+    # FTP 200: hold 180 W from 3 s, 160 W from 15 s, 140 W from 30 s
+    watts = [0, 300] + [185] * 14 + [165] * 15 + [150] * 5 + [130] * 3
+    events = feed(g, watts)
+    assert events[0] == (1, "open")
+    k, e = events[1]
+    assert e == "close" and k >= 32 and "140 W bar" in g.last_reason
+
+
+def test_gate_closes_when_too_easy_after_3_s():
+    g = PowerGate()
+    events = feed(g, [0, 250, 170, 165, 160, 160])   # 3 s in, below 180 W (90% FTP)
+    assert events == [(1, "open"), (4, "close")]
+
+
+def test_gate_closes_without_readings():
+    g = PowerGate()
+    feed(g, [0, 250])
+    assert g.check_stale(10.0) == "close"
+

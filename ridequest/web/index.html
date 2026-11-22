@@ -25,6 +25,9 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: v
 .dot.on { background: var(--go); } .dot.off { background: var(--stop); }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+.grid > section { min-width: 0; }
+#stages input, #maps input { max-width: 100%; }
+@media (max-width: 480px) { label { flex-wrap: wrap; } .keyfield input { width: 84px; } td.btn { word-break: break-all; font-size: 12px; } }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .wide { grid-column: 1 / -1; }
 .power { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
@@ -104,9 +107,15 @@ input[type=range] { width: 100%; }
     <section class="panel">
       <h2>Pedal gate</h2>
       <p class="hint" style="margin-top:0">Controller keys only reach WoW while you pedal hard enough.</p>
-      <label>Open at or above (W) <input type="number" id="mvThreshold" min="0" step="5"></label>
-      <label>Close below threshold minus (W) <input type="number" id="mvHyst" min="0" step="5"></label>
-      <label>Average over (s) <input type="number" id="mvSmooth" min="0" step="0.5"></label>
+      <label>Your FTP (W) <input type="number" id="ftp" min="50" step="5"></label>
+      <label>Open on a rise of at least (W/s) <input type="number" id="riseW" min="0" step="5"></label>
+      <label>…landing at least × recent median <input type="number" id="riseFactor" min="1" step="0.1"></label>
+      <label>Close when a reading drops below × recent median <input type="number" id="dropRatio" min="0" max="1" step="0.05"></label>
+      <table style="margin:6px 0">
+        <thead><tr><th>After (s)</th><th>Hold at least (% FTP)</th><th></th></tr></thead>
+        <tbody id="stages"></tbody>
+      </table>
+      <button id="addStage" type="button">Add bar</button>
       <label>Tap when the gate closes <input type="text" id="stopKey" class="key"></label>
       <p class="hint" style="margin:0">Stops WoW's autorun when you stop pedalling. Leave empty to turn off.</p>
       <h2 style="margin-top:16px">Trainer &amp; game</h2>
@@ -167,10 +176,13 @@ const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 function renderConfig() {
   const m = cfg.gate;
-  $('mvThreshold').value = m.threshold_watts;
+  $('ftp').value = m.ftp_watts;
+  $('riseW').value = m.start_rise_watts_per_s;
+  $('riseFactor').value = m.start_baseline_factor;
+  $('dropRatio').value = m.stop_drop_ratio;
   $('stopKey').value = m.stop_key || '';
-  $('mvHyst').value = m.hysteresis_watts;
-  $('mvSmooth').value = m.smoothing_seconds;
+  $('stages').innerHTML = '';
+  m.stages.forEach(([sec, share]) => addStage(sec, Math.round(share * 100)));
   $('grade').value = cfg.resistance.grade_percent;
   $('gradeStep').value = cfg.resistance.step_percent;
   $('targetApp').value = cfg.target_app;
@@ -273,6 +285,18 @@ testPad.addEventListener('keyup', e => {
 });
 testPad.addEventListener('blur', () => { testHeld.clear(); renderTest(); });
 
+function addStage(sec, pct) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><input type="number" min="0" step="1" style="width:70px"></td>
+    <td><input type="number" min="0" max="200" step="5" style="width:70px"></td>
+    <td><button type="button" title="Remove">✕</button></td>`;
+  const [a, b] = tr.querySelectorAll('input'); a.value = sec; b.value = pct;
+  tr.querySelectorAll('input').forEach(i => i.addEventListener('input', markDirty));
+  tr.querySelector('button').onclick = () => { tr.remove(); markDirty(); };
+  $('stages').appendChild(tr);
+}
+$('addStage').onclick = () => { addStage(60, 60); markDirty(); };
+
 function markDirty() { dirty = true; $('saveHint').textContent = 'Unsaved changes'; }
 document.querySelectorAll('section input').forEach(i => i.addEventListener('input', markDirty));
 
@@ -283,8 +307,13 @@ function collect() {
     ...cfg,
     target_app: $('targetApp').value.trim(),
     gate: {
-      threshold_watts: +$('mvThreshold').value, hysteresis_watts: +$('mvHyst').value,
-      smoothing_seconds: +$('mvSmooth').value,
+      ftp_watts: +$('ftp').value,
+      start_rise_watts_per_s: +$('riseW').value,
+      start_baseline_factor: +$('riseFactor').value,
+      stop_drop_ratio: +$('dropRatio').value,
+      stages: [...$('stages').querySelectorAll('tr')]
+        .map(tr => { const [a, b] = tr.querySelectorAll('input'); return [+a.value, +b.value / 100]; })
+        .sort((x, y) => x[0] - y[0]),
       stop_key: $('stopKey').value.trim(),
     },
     resistance: {grade_percent: +$('grade').value, step_percent: +$('gradeStep').value},
@@ -319,14 +348,19 @@ async function poll() {
     if (!cfg) { cfg = s.config; renderConfig(); }
     else if (!dirty) { cfg = s.config; $('grade').value = cfg.resistance.grade_percent; }
 
-    const mv = s.config.gate, thr = mv.threshold_watts;
-    const max = Math.max(thr * 2, 300);
+    const mv = s.config.gate, g = s.gate, thr = g.bar_watts;
+    const max = Math.max(mv.ftp_watts * 1.5, (s.watts || 0) * 1.1, 300);
     $('watts').textContent = s.watts ?? '–';
     $('avg').textContent = s.avg_watts;
     $('cad').textContent = s.cadence == null ? '–' : Math.round(s.cadence);
     $('fill').style.width = Math.min(100, s.avg_watts / max * 100) + '%';
     $('mark').style.left = (thr / max * 100) + '%';
-    $('barHint').textContent = `Controller keys work while the ${mv.smoothing_seconds}s average is ≥ ${thr} W (black line)`;
+    $('mark').style.display = g.open && thr ? 'block' : 'none';
+    const next = g.open && mv.stages.map(([sec, share]) => [sec, share]).find(([sec]) => sec > g.open_for_s);
+    $('barHint').textContent = !g.open
+      ? `Start with a sharp rise (+${mv.start_rise_watts_per_s} W/s). ${g.reason ? 'Last close: ' + g.reason + '.' : ''}`
+      : `Open ${Math.round(g.open_for_s)} s · ` + (thr ? `hold ${thr} W (black line)` : 'no bar yet')
+        + (next ? ` · from ${next[0]} s: ${Math.round(next[1] * mv.ftp_watts)} W` : '');
     const b = $('moveBadge');
     b.textContent = s.paused ? 'PAUSED' : s.gate_open ? 'GATE OPEN' : 'PEDAL TO PLAY';
     b.className = 'badge' + (s.gate_open && !s.paused ? ' go' : '');

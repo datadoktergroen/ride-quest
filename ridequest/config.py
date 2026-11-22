@@ -10,12 +10,13 @@ CONFIG_PATH = Path.home() / ".ride-quest" / "config.json"
 #   @harder / @easier  -> raise / lower trainer resistance (simulated grade) by one step
 DEFAULTS = {
     "target_app": "Wow",  # macOS window owner name of WoW; keys only go out while this app is in front; "" = any app
-    # Pedalling is the gate: controller keys only go out while the average power
-    # is at or above the threshold. Below threshold minus hysteresis, it closes again.
+    # Pedalling is the gate: controller keys only reach WoW while it is open (see gate.py).
     "gate": {
-        "threshold_watts": 60,
-        "hysteresis_watts": 15,
-        "smoothing_seconds": 0.5,  # the Kickr sends 1 reading/s, so this means "latest reading"
+        "ftp_watts": 200,
+        "start_rise_watts_per_s": 50,   # open on a rise of at least this per reading...
+        "start_baseline_factor": 1.5,   # ...that also lands at 1.5x the median of the last 3
+        "stop_drop_ratio": 0.5,         # close when a reading falls below half the recent median
+        "stages": [[3, 0.90], [15, 0.80], [30, 0.70]],  # [after seconds, share of FTP to hold]
         "stop_key": "w",  # tapped when the gate closes: cancels autorun ("" = off)
     },
     "resistance": {"grade_percent": 1.0, "step_percent": 1.0},
@@ -58,11 +59,16 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+OLD_GATE_KEYS = ("threshold_watts", "hysteresis_watts", "smoothing_seconds")
+
+
 def _migrate(saved: dict) -> dict:
-    """Older configs had pedal-to-move settings under "movement"; keep their thresholds."""
-    old = saved.pop("movement", None)
-    if isinstance(old, dict) and "gate" not in saved:
-        saved["gate"] = {k: old[k] for k in ("threshold_watts", "hysteresis_watts", "smoothing_seconds") if k in old}
+    """Drop settings from older versions: pedal-to-move ("movement") and the plain
+    threshold gate. The staged gate starts from its defaults; mappings are kept."""
+    saved.pop("movement", None)
+    gate = saved.get("gate")
+    if isinstance(gate, dict):
+        saved["gate"] = {k: v for k, v in gate.items() if k not in OLD_GATE_KEYS}
     return saved
 
 

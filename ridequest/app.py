@@ -74,7 +74,7 @@ async def _sim_trainer(hub: Hub, sim: dict):
     hub.set_ble_status("Simulator mode — no Bluetooth")
     while True:
         hub.on_power(sim["watts"], 85 if sim["watts"] else 0)
-        await asyncio.sleep(0.25)
+        await asyncio.sleep(1.0)  # the Kickr Core sends one reading per second
 
 
 async def amain(args):

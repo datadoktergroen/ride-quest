@@ -2,7 +2,7 @@
 
 Pedal your Zwift trainer to move in World of Warcraft. The Zwift controller buttons become your hotbar.
 
-- **Pedal gate:** the controller only works while you pedal. When your average power is at or above the threshold (default 60 W), button presses reach WoW. Drop more than 15 W below it and every key is released. Forward is just a button (`w` on the D-pad up), so holding it while pedalling moves you, and easing off stops you.
+- **Pedal gate:** the controller only works while the gate is open. A sharp rise in power opens it (at least +50 W in one reading, landing at 1.5× your recent median). After that you must hold a share of your FTP: 90% from 3 s, 80% from 15 s, 70% from 30 s. A sharp drop (below half the recent median) or falling under the bar closes it, releases every key and taps `W` to stop autorun. All values are set on the page.
 - **Act:** each controller button sends a key or key combo of your choice. The key stays down for as long as you hold the button, so a D-pad mapped to `A`/`D` steers.
 - **Resistance:** if the trainer supports FTMS control, you can set a simulated grade. Map two buttons to `@harder` and `@easier` and they work like gears.
 - **Safety:** keys only go out while the target app (default `Wow`, the name macOS gives the WoW window) is in front. Switch to another app and Ride Quest releases every key.

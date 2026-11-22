@@ -7,6 +7,7 @@ import time
 from collections import deque
 
 from . import config as config_mod
+from .gate import PowerGate
 from .keys import KeyOutput, accessibility_trusted, frontmost_app
 
 log = logging.getLogger("hub")
@@ -24,12 +25,12 @@ class Hub:
         self.ble_status = "Starting…"
         self.trainer: dict | None = None      # {addr, name, control}
         self.controllers: dict[str, dict] = {}  # addr -> {name, battery}
-        self.power_samples: deque[tuple[float, int]] = deque()
+        self.gate = PowerGate()
+        self._gate_just_closed = False
         self.watts: int | None = None
         self.cadence: float | None = None
         self.last_power_t = 0.0
         self.avg_watts = 0.0
-        self.gate_open = False  # pedalling hard enough: controller keys may go out
 
         self.front_app = ""
         self.focused = True
@@ -88,7 +89,18 @@ class Hub:
         self.watts = max(0, watts)
         self.cadence = cadence
         self.last_power_t = now
-        self.power_samples.append((now, self.watts))
+        self._gate_event(self.gate.on_reading(now, self.watts, self.config["gate"]))
+
+    @property
+    def gate_open(self) -> bool:
+        return self.gate.open
+
+    def _gate_event(self, event: str | None):
+        if event == "open":
+            self.events.appendleft(f"Gate open: {self.gate.last_reason}")
+        elif event == "close":
+            self.events.appendleft(f"Gate closed: {self.gate.last_reason}")
+            self._gate_just_closed = True
 
     def on_device_button(self, addr: str, button: str, down: bool):
         """Both Ride controllers report every press; merge them into one press."""
@@ -185,25 +197,12 @@ class Hub:
         self._last_tick = now
         gate = self.config["gate"]
 
-        while self.power_samples and now - self.power_samples[0][0] > gate["smoothing_seconds"]:
-            self.power_samples.popleft()
         stale = now - self.last_power_t > STALE_POWER_S
         if stale:
             self.watts = None if self.trainer is None else 0
-            self.avg_watts = 0.0
-        elif self.power_samples:
-            self.avg_watts = sum(w for _, w in self.power_samples) / len(self.power_samples)
-        else:  # averaging window shorter than the trainer's 1 s updates: use the latest reading
-            self.avg_watts = float(self.watts or 0)
-
-        was_open = self.gate_open
-        if self.avg_watts >= gate["threshold_watts"]:
-            self.gate_open = True
-        elif self.avg_watts < gate["threshold_watts"] - gate["hysteresis_watts"]:
-            self.gate_open = False
-        just_closed = was_open and not self.gate_open
-        if self.gate_open != was_open:
-            self.events.appendleft("Gate open" if self.gate_open else "Gate closed: pedal to play")
+        self.avg_watts = float(self.watts or 0)
+        self._gate_event(self.gate.check_stale(now))
+        just_closed, self._gate_just_closed = self._gate_just_closed, False
 
         if not stale and self.watts:
             self.work_joules += self.watts * dt
@@ -234,6 +233,7 @@ class Hub:
             "cadence": self.cadence,
             "avg_watts": round(self.avg_watts),
             "gate_open": self.gate_open,
+            "gate": self.gate.status(time.monotonic(), self.config["gate"]),
             "paused": self.paused,
             "front_app": self.front_app,
             "focused": self.focused,
