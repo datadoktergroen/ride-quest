@@ -119,7 +119,7 @@ class DeviceLink:
                 log.info("%s connected as %s", self.name, "+".join(roles))
                 await done.wait()
         except (BleakError, asyncio.TimeoutError, OSError) as e:
-            log.warning("%s: %s", self.name, e)
+            log.warning("%s: %s", self.name, str(e) or type(e).__name__ + " (no answer within 15 s)")
         finally:
             for b in list(self.pressed):
                 self.hub.on_device_button(self.addr, b, False)

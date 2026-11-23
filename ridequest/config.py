@@ -16,7 +16,8 @@ DEFAULTS = {
         "start_rise_watts_per_s": 50,   # open on a rise of at least this per reading...
         "start_baseline_factor": 1.5,   # ...that also lands at 1.5x the median of the last 3
         "stop_drop_ratio": 0.5,         # close when a reading falls below half the recent median
-        "stages": [[3, 0.90], [15, 0.80], [30, 0.70]],  # [after seconds, share of FTP to hold]
+        "rise_hold_s": 3,               # a sharp rise keeps the gate open this long on its own
+        "windows": [[3, 0.80], [15, 0.70]],  # OR: average over [seconds] at least [share] of FTP
         "stop_key": "w",  # tapped when the gate closes: cancels autorun ("" = off)
     },
     "resistance": {"grade_percent": 1.0, "step_percent": 1.0},
@@ -59,7 +60,7 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
-OLD_GATE_KEYS = ("threshold_watts", "hysteresis_watts", "smoothing_seconds")
+OLD_GATE_KEYS = ("threshold_watts", "hysteresis_watts", "smoothing_seconds", "stages")
 
 
 def _migrate(saved: dict) -> dict:

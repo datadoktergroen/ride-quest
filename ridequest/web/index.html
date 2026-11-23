@@ -112,10 +112,11 @@ input[type=range] { width: 100%; }
       <label>…landing at least × recent median <input type="number" id="riseFactor" min="1" step="0.1"></label>
       <label>Close when a reading drops below × recent median <input type="number" id="dropRatio" min="0" max="1" step="0.05"></label>
       <table style="margin:6px 0">
-        <thead><tr><th>After (s)</th><th>Hold at least (% FTP)</th><th></th></tr></thead>
+        <thead><tr><th>Average over (s)</th><th>At least (% FTP)</th><th></th></tr></thead>
         <tbody id="stages"></tbody>
       </table>
-      <button id="addStage" type="button">Add bar</button>
+      <button id="addStage" type="button">Add rule</button>
+      <p class="hint" style="margin:6px 0 0">The gate is open while <b>any</b> rule holds: a sharp rise (for its first few seconds) or one of these averages. A sharp drop closes it at once.</p>
       <label>Tap when the gate closes <input type="text" id="stopKey" class="key"></label>
       <p class="hint" style="margin:0">Stops WoW's autorun when you stop pedalling. Leave empty to turn off.</p>
       <h2 style="margin-top:16px">Trainer &amp; game</h2>
@@ -182,7 +183,7 @@ function renderConfig() {
   $('dropRatio').value = m.stop_drop_ratio;
   $('stopKey').value = m.stop_key || '';
   $('stages').innerHTML = '';
-  m.stages.forEach(([sec, share]) => addStage(sec, Math.round(share * 100)));
+  m.windows.forEach(([sec, share]) => addStage(sec, Math.round(share * 100)));
   $('grade').value = cfg.resistance.grade_percent;
   $('gradeStep').value = cfg.resistance.step_percent;
   $('targetApp').value = cfg.target_app;
@@ -295,7 +296,7 @@ function addStage(sec, pct) {
   tr.querySelector('button').onclick = () => { tr.remove(); markDirty(); };
   $('stages').appendChild(tr);
 }
-$('addStage').onclick = () => { addStage(60, 60); markDirty(); };
+$('addStage').onclick = () => { addStage(30, 65); markDirty(); };
 
 function markDirty() { dirty = true; $('saveHint').textContent = 'Unsaved changes'; }
 document.querySelectorAll('section input').forEach(i => i.addEventListener('input', markDirty));
@@ -311,7 +312,7 @@ function collect() {
       start_rise_watts_per_s: +$('riseW').value,
       start_baseline_factor: +$('riseFactor').value,
       stop_drop_ratio: +$('dropRatio').value,
-      stages: [...$('stages').querySelectorAll('tr')]
+      windows: [...$('stages').querySelectorAll('tr')]
         .map(tr => { const [a, b] = tr.querySelectorAll('input'); return [+a.value, +b.value / 100]; })
         .sort((x, y) => x[0] - y[0]),
       stop_key: $('stopKey').value.trim(),
@@ -348,19 +349,17 @@ async function poll() {
     if (!cfg) { cfg = s.config; renderConfig(); }
     else if (!dirty) { cfg = s.config; $('grade').value = cfg.resistance.grade_percent; }
 
-    const mv = s.config.gate, g = s.gate, thr = g.bar_watts;
+    const mv = s.config.gate, g = s.gate, thr = g.windows.length ? g.windows[0].bar : 0;
     const max = Math.max(mv.ftp_watts * 1.5, (s.watts || 0) * 1.1, 300);
     $('watts').textContent = s.watts ?? '–';
     $('avg').textContent = s.avg_watts;
     $('cad').textContent = s.cadence == null ? '–' : Math.round(s.cadence);
     $('fill').style.width = Math.min(100, s.avg_watts / max * 100) + '%';
     $('mark').style.left = (thr / max * 100) + '%';
-    $('mark').style.display = g.open && thr ? 'block' : 'none';
-    const next = g.open && mv.stages.map(([sec, share]) => [sec, share]).find(([sec]) => sec > g.open_for_s);
-    $('barHint').textContent = !g.open
-      ? `Start with a sharp rise (+${mv.start_rise_watts_per_s} W/s). ${g.reason ? 'Last close: ' + g.reason + '.' : ''}`
-      : `Open ${Math.round(g.open_for_s)} s · ` + (thr ? `hold ${thr} W (black line)` : 'no bar yet')
-        + (next ? ` · from ${next[0]} s: ${Math.round(next[1] * mv.ftp_watts)} W` : '');
+    $('mark').style.display = thr ? 'block' : 'none';
+    const rules = g.windows.map(r => `${r.seconds} s avg ${r.avg ?? '–'}/${r.bar} W${r.avg != null && r.avg >= r.bar ? ' ✓' : ''}`).join(' · ');
+    $('barHint').textContent = (g.open ? `Open ${Math.round(g.open_for_s)} s (${g.why.join(', ')}) · ` : `Closed${g.reason ? ' (' + g.reason + ')' : ''} · `)
+      + rules + ` · black line: ${thr} W`;
     const b = $('moveBadge');
     b.textContent = s.paused ? 'PAUSED' : s.gate_open ? 'GATE OPEN' : 'PEDAL TO PLAY';
     b.className = 'badge' + (s.gate_open && !s.paused ? ' go' : '');

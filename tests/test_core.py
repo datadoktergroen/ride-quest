@@ -203,16 +203,16 @@ def test_gate_close_no_stop_tap_outside_wow():
     assert hub.keys.sent == []
 
 
-# ---- staged power gate -------------------------------------------------------
+# ---- OR power gate ------------------------------------------------------------
 
 from ridequest.gate import PowerGate
 
-GATE = {"ftp_watts": 200, "start_rise_watts_per_s": 50, "start_baseline_factor": 1.5,
-        "stop_drop_ratio": 0.5, "stages": [[3, 0.90], [15, 0.80], [30, 0.70]]}
+GATE = {"ftp_watts": 325, "start_rise_watts_per_s": 50, "start_baseline_factor": 1.5,
+        "stop_drop_ratio": 0.5, "rise_hold_s": 3, "windows": [[3, 0.80], [15, 0.70]]}
 
 
 def feed(gate, watts_per_second, t0=0.0):
-    """One reading per second, like the Kickr. Returns the events with their times."""
+    """One reading per second, like the Kickr. Returns the events with their reading index."""
     out = []
     for k, w in enumerate(watts_per_second):
         e = gate.on_reading(t0 + k, w, GATE)
@@ -221,44 +221,44 @@ def feed(gate, watts_per_second, t0=0.0):
     return out
 
 
-def test_gate_opens_on_sharp_rise_from_standstill():
-    # a real start from the ride log: 1 -> 104 -> 211
+def test_steady_300_opens_without_a_sharp_rise():
+    # the bug: easing up to 300 W never opened the old gate
+    ramp = [0, 40, 80, 120, 160, 200, 240, 280, 300, 300, 300, 300]
+    events = feed(PowerGate(), ramp)
+    assert events and events[0][1] == "open"          # 3 s average reaches 80% FTP (260 W)
+    assert len(events) == 1                           # and it stays open
+
+
+def test_sharp_rise_opens_at_once():
     assert feed(PowerGate(), [0, 0, 1, 104, 211]) == [(3, "open")]
 
 
-def test_gate_ignores_wobble_at_a_soft_pedal_baseline():
-    ramp = [0, 40, 80, 120, 150, 150, 150]      # easing up to a 150 W baseline: never +50 W/s
-    # +60 W/s, but 210 W is under 1.5x the 150 W baseline (225): no start
-    assert feed(PowerGate(), ramp + [210, 150]) == []
-    # a real burst from that baseline: 150 -> 240 opens
-    assert feed(PowerGate(), ramp + [240]) == [(7, "open")]
-
-
-def test_gate_closes_on_sharp_drop():
-    # a real stop from the ride log: ... 196, 213 -> 138? no: 213 -> 81 is a drop
+def test_rise_alone_holds_3_s_then_needs_an_average():
     g = PowerGate()
-    assert feed(g, [0, 250, 260, 255, 250, 81, 0]) == [(1, "open"), (5, "close")]
+    events = feed(g, [0, 120, 120, 120, 120, 120, 120])  # rise to 120 W: well under 80% of 325
+    assert events[0] == (1, "open") and events[1][1] == "close" and events[1][0] == 5
+
+
+def test_15_s_window_keeps_you_going_at_70_percent():
+    g = PowerGate()
+    watts = [0, 300, 300, 300] + [235] * 20       # 235 W ~ 72% FTP: under the 3 s rule, over 15 s
+    events = feed(g, watts)
+    assert events == [(1, "open")]
+
+
+def test_sharp_drop_closes_and_old_average_cannot_reopen():
+    g = PowerGate()
+    events = feed(g, [0, 300, 300, 300, 300, 300, 40, 0, 0, 0, 0])
+    assert events == [(1, "open"), (6, "close")]
     assert "sharp drop" in g.last_reason
 
 
-def test_gate_stage_bars():
-    g = PowerGate()
-    # FTP 200: hold 180 W from 3 s, 160 W from 15 s, 140 W from 30 s
-    watts = [0, 300] + [185] * 14 + [165] * 15 + [150] * 5 + [130] * 3
-    events = feed(g, watts)
-    assert events[0] == (1, "open")
-    k, e = events[1]
-    assert e == "close" and k >= 32 and "140 W bar" in g.last_reason
-
-
-def test_gate_closes_when_too_easy_after_3_s():
-    g = PowerGate()
-    events = feed(g, [0, 250, 170, 165, 160, 160])   # 3 s in, below 180 W (90% FTP)
-    assert events == [(1, "open"), (4, "close")]
+def test_wobble_at_soft_baseline_does_not_open():
+    ramp = [0, 40, 80, 120, 150, 150, 150]
+    assert feed(PowerGate(), ramp + [210, 150, 150]) == []
 
 
 def test_gate_closes_without_readings():
     g = PowerGate()
-    feed(g, [0, 250])
+    feed(g, [0, 300])
     assert g.check_stale(10.0) == "close"
-
