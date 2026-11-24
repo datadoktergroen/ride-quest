@@ -12,13 +12,125 @@ from pathlib import Path
 from aiohttp import web
 
 from . import config as config_mod
+from . import export, wowtrack
 from .hub import Hub
+from .strava import Strava, StravaError
 
 WEB = Path(__file__).parent / "web"
 
 
-def build_app(hub: Hub, sim: dict | None) -> web.Application:
+def build_app(hub: Hub, sim: dict | None, port: int = 8777) -> web.Application:
     app = web.Application()
+    strava = Strava()
+    callback = f"http://127.0.0.1:{port}/strava/callback"
+
+    def wow_folder() -> str:
+        return hub.config.get("wow_folder", "")
+
+    def route_for(ride: dict):
+        log = wowtrack.load(wow_folder())
+        if not log or not ride["samples"]:
+            return None, None
+        data, mtime = log
+        return wowtrack.Route(data, ride["samples"][0][0], ride["samples"][-1][0]), mtime
+
+    async def rides(_r):
+        sv = wowtrack.saved_variables(wow_folder())
+        return web.json_response({
+            "current": hub.recorder.status(),
+            "rides": hub.recorder.list(),
+            "strava": strava.status(),
+            "callback_domain": "localhost",
+            "addon": {"installed": wowtrack.addon_installed(wow_folder()),
+                      "log_updated": sv.stat().st_mtime if sv else None},
+        })
+
+    async def finish_ride(_r):
+        ride = hub.recorder.finish()
+        return web.json_response({"ok": True, "saved": ride["id"] if ride else None})
+
+    async def ride_preview(r):
+        try:
+            ride = hub.recorder.load(r.match_info["id"])
+        except KeyError:
+            raise web.HTTPNotFound()
+        route, mtime = route_for(ride)
+        warnings = []
+        end = ride["samples"][-1][0] if ride["samples"] else 0
+        if route and route.points:
+            pass
+        elif not wowtrack.addon_installed(wow_folder()):
+            warnings.append("The Ride Quest WoW addon isn't installed, so there is no map.")
+        else:
+            if mtime is None or mtime < end:
+                warnings.append("No route yet: type /reload in WoW (or log out) so WoW writes the addon's log, then reopen this.")
+            else:
+                warnings.append("The WoW log has no positions for this ride's time.")
+        return web.json_response({
+            "id": ride["id"], "summary": export.summarize(ride), "strava": ride.get("strava"),
+            "name": export.title(ride, route), "description": export.description(ride, route),
+            "wow": route.stats() if route else None, "track": route.track() if route else [],
+            "warnings": warnings,
+        })
+
+    async def ride_post(r):
+        ride_id = r.match_info["id"]
+        if hub.recorder.current and hub.recorder.current["id"] == ride_id:
+            return web.json_response({"error": "Finish the ride first."}, status=400)
+        try:
+            ride = hub.recorder.load(ride_id)
+        except KeyError:
+            raise web.HTTPNotFound()
+        body = await r.json()
+        route, _ = route_for(ride)
+        try:
+            info = await strava.upload(export.tcx(ride, route), body.get("name") or export.title(ride, route),
+                                       body.get("description", ""), f"ridequest-{ride_id}")
+        except StravaError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        hub.recorder.mark_posted(ride_id, info)
+        return web.json_response(info)
+
+    async def ride_tcx(r):
+        try:
+            ride = hub.recorder.load(r.match_info["id"])
+        except KeyError:
+            raise web.HTTPNotFound()
+        route, _ = route_for(ride)
+        return web.Response(text=export.tcx(ride, route), content_type="application/xml",
+                            headers={"Content-Disposition": f'attachment; filename="ridequest-{ride["id"]}.tcx"'})
+
+    async def strava_app(r):
+        body = await r.json()
+        strava.set_app(str(body.get("client_id", "")), str(body.get("client_secret", "")))
+        return web.json_response(strava.status())
+
+    async def strava_connect(_r):
+        if not strava.status()["configured"]:
+            raise web.HTTPFound("/#rides")
+        raise web.HTTPFound(strava.authorize_url(callback))
+
+    async def strava_callback(r):
+        if "code" in r.query:
+            try:
+                await strava.exchange(r.query["code"], r.query.get("scope", ""))
+                hub.events.appendleft("Connected to Strava")
+            except StravaError as e:
+                hub.events.appendleft(str(e))
+        else:
+            hub.events.appendleft(f"Strava connect cancelled: {r.query.get('error', '?')}")
+        raise web.HTTPFound("/#rides")
+
+    async def strava_disconnect(_r):
+        strava.disconnect()
+        return web.json_response(strava.status())
+
+    async def addon_install(_r):
+        try:
+            dest = wowtrack.install_addon(wow_folder())
+        except OSError as e:
+            return web.json_response({"error": f"Couldn't install into {wow_folder()}: {e}"}, status=400)
+        return web.json_response({"ok": True, "path": str(dest)})
 
     async def index(_r):
         return web.FileResponse(WEB / "index.html")
@@ -65,6 +177,16 @@ def build_app(hub: Hub, sim: dict | None) -> web.Application:
     app.router.add_post("/api/pause", pause)
     app.router.add_post("/api/sim/power", sim_power)
     app.router.add_post("/api/sim/button", sim_button)
+    app.router.add_get("/api/rides", rides)
+    app.router.add_post("/api/rides/finish", finish_ride)
+    app.router.add_get("/api/rides/{id}", ride_preview)
+    app.router.add_get("/api/rides/{id}/tcx", ride_tcx)
+    app.router.add_post("/api/rides/{id}/strava", ride_post)
+    app.router.add_post("/api/strava/app", strava_app)
+    app.router.add_post("/api/strava/disconnect", strava_disconnect)
+    app.router.add_get("/strava/connect", strava_connect)
+    app.router.add_get("/strava/callback", strava_callback)
+    app.router.add_post("/api/addon/install", addon_install)
     return app
 
 
@@ -87,7 +209,7 @@ async def amain(args):
         from .ble import BleManager
         tasks.append(asyncio.create_task(BleManager(hub).run()))
 
-    runner = web.AppRunner(build_app(hub, sim))
+    runner = web.AppRunner(build_app(hub, sim, args.port))
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1", args.port).start()
     url = f"http://127.0.0.1:{args.port}"
@@ -101,6 +223,7 @@ async def amain(args):
         await asyncio.gather(*tasks)
     finally:
         hub.keys.release_all()
+        hub.recorder.finish()
         if bar:
             bar.terminate()
         await runner.cleanup()

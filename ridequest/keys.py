@@ -51,6 +51,21 @@ def parse_combo(combo: str) -> list[str]:
     return out
 
 
+_MAC_KEYCODES: dict[str, int] | None = None
+
+
+def _mac_keycodes() -> dict[str, int]:
+    """Character -> macOS key code for the current keyboard layout (unshifted)."""
+    global _MAC_KEYCODES
+    if _MAC_KEYCODES is None:
+        try:
+            from pynput._util.darwin import get_unicode_to_keycode_map
+            _MAC_KEYCODES = dict(get_unicode_to_keycode_map())
+        except Exception:  # pragma: no cover
+            _MAC_KEYCODES = {}
+    return _MAC_KEYCODES
+
+
 def accessibility_trusted() -> bool | None:
     """True if macOS lets this process type into other apps (Accessibility permission)."""
     if sys.platform != "darwin":
@@ -99,6 +114,13 @@ class KeyOutput:
         if k in MAC_NUMPAD:
             return KeyCode.from_vk(MAC_NUMPAD[k])
         if len(k) == 1:
+            if sys.platform == "darwin":
+                # Send the physical key code. By character, pynput upper-cases the
+                # letter while Shift is held, finds no key code for "L" and falls back
+                # to code 0, which is the A key: Ctrl+Shift+L arrived in WoW as an A press.
+                vk = _mac_keycodes().get(k)
+                if vk is not None:
+                    return KeyCode.from_vk(vk)
             return KeyCode.from_char(k)
         return getattr(Key, k)
 

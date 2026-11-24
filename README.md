@@ -2,9 +2,10 @@
 
 Pedal your Zwift trainer to move in World of Warcraft. The Zwift controller buttons become your hotbar.
 
-- **Pedal gate:** the controller only works while the gate is open. A sharp rise in power opens it (at least +50 W in one reading, landing at 1.5× your recent median). After that you must hold a share of your FTP: 90% from 3 s, 80% from 15 s, 70% from 30 s. A sharp drop (below half the recent median) or falling under the bar closes it, releases every key and taps `W` to stop autorun. All values are set on the page.
+- **Pedal gate:** the controller only works while the gate is open. It opens when any one rule holds: a sharp rise in power (at least +50 W in one reading, landing at 1.5× the median of the previous 3), a 3 s average of at least 80% of your FTP, or a 15 s average of at least 70%. A sharp drop (below half the recent median) closes it at once, releases every key and taps `W` to stop autorun. All values and rules are set on the page.
 - **Act:** each controller button sends a key or key combo of your choice. The key stays down for as long as you hold the button, so a D-pad mapped to `A`/`D` steers.
 - **Resistance:** if the trainer supports FTMS control, you can set a simulated grade. Map two buttons to `@harder` and `@easier` and they work like gears.
+- **Strava:** every ride is recorded. Post it with your power, cadence and in-game stats, plus a map of the route you walked in Azeroth.
 - **Safety:** keys only go out while the target app (default `Wow`, the name macOS gives the WoW window) is in front. Switch to another app and Ride Quest releases every key.
 
 ## Run
@@ -31,6 +32,20 @@ The app that launches Ride Quest needs two permissions: Terminal, iTerm, or whic
 
 1. **Bluetooth.** macOS asks on the first scan. Allow it.
 2. **Accessibility.** This lets Ride Quest type into other apps. Go to System Settings → Privacy & Security → Accessibility and add your terminal app. Then restart the terminal.
+
+## Posting to Strava
+
+**The map.** An indoor ride has no GPS, so the map comes from the game. The small Ride Quest addon (in `wow-addon/RideQuest`, or click *Install WoW addon* on the page) notes your position every few seconds, along with level, XP, money, quest turn-ins, kills and deaths. Ride Quest turns those coordinates into a GPS track and places Azeroth in an empty stretch of the South Pacific, the way Zwift places Watopia. WoW only writes addon data to disk on `/reload` or logout, so type `/reload` before posting. `/rq` in game shows how many points are logged. The addon keeps three days of history.
+
+**Rides.** A ride starts when you pedal and ends 5 minutes after you stop, when you click *Finish ride*, or when you quit Ride Quest. Rides shorter than a minute are dropped. They are saved in `~/.ride-quest/rides/`.
+
+**Connect Strava once.**
+
+1. Create your own API app at https://www.strava.com/settings/api. Any name and website will do. Set *Authorization Callback Domain* to `localhost`.
+2. Paste its Client ID and Client Secret into the *Rides & Strava* panel. They are stored in `~/.ride-quest/strava.json`, readable only by you.
+3. Click *Connect Strava* and allow uploads.
+
+**Post.** Click *Preview* on a ride, edit the title and text if you like, then click *Post to Strava*. It is uploaded as a Virtual Ride. *Download TCX* gives you the file to upload by hand instead.
 
 ## Hardware
 

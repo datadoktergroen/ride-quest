@@ -9,6 +9,7 @@ CONFIG_PATH = Path.home() / ".ride-quest" / "config.json"
 # Mapping values: a key combo ("1", "shift+tab", "space") or a special action:
 #   @harder / @easier  -> raise / lower trainer resistance (simulated grade) by one step
 DEFAULTS = {
+    "wow_folder": "/Applications/World of Warcraft/_forever_",  # for the route-logging addon
     "target_app": "Wow",  # macOS window owner name of WoW; keys only go out while this app is in front; "" = any app
     # Pedalling is the gate: controller keys only reach WoW while it is open (see gate.py).
     "gate": {

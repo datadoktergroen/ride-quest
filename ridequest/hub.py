@@ -9,6 +9,7 @@ from collections import deque
 from . import config as config_mod
 from .gate import PowerGate
 from .keys import KeyOutput, accessibility_trusted, frontmost_app
+from .ride import RideRecorder
 
 log = logging.getLogger("hub")
 STALE_POWER_S = 3.0
@@ -16,8 +17,9 @@ TEST_MODE_GRACE_S = 1.0  # the page re-confirms every 250 ms while its test box 
 
 
 class Hub:
-    def __init__(self, cfg: dict, dry_run: bool = False):
+    def __init__(self, cfg: dict, dry_run: bool = False, recorder: RideRecorder | None = None):
         self.config = cfg
+        self.recorder = recorder or RideRecorder()
         self.keys = KeyOutput()
         self.keys.dry_run = dry_run
         self.paused = False
@@ -90,6 +92,7 @@ class Hub:
         self.cadence = cadence
         self.last_power_t = now
         self._gate_event(self.gate.on_reading(now, self.watts, self.config["gate"]))
+        self.recorder.on_reading(time.time(), self.watts, cadence, self.gate.open)
 
     @property
     def gate_open(self) -> bool:
@@ -98,6 +101,7 @@ class Hub:
     def _gate_event(self, event: str | None):
         if event == "open":
             self.events.appendleft(f"Gate open: {self.gate.last_reason}")
+            self.recorder.on_gate_open()
         elif event == "close":
             self.events.appendleft(f"Gate closed: {self.gate.last_reason}")
             self._gate_just_closed = True
@@ -130,6 +134,7 @@ class Hub:
         if down:
             if self._output_allowed():
                 self.keys.press(f"btn:{button}", action)
+                self.recorder.on_press(button)
         else:
             self.keys.release(f"btn:{button}")
 
@@ -202,6 +207,7 @@ class Hub:
             self.watts = None if self.trainer is None else 0
         self.avg_watts = float(self.watts or 0)
         self._gate_event(self.gate.check_stale(now))
+        self.recorder.tick(time.time())
         just_closed, self._gate_just_closed = self._gate_just_closed, False
 
         if not stale and self.watts:
@@ -251,5 +257,6 @@ class Hub:
                 "open_s": round(self.open_seconds),
                 "kj": round(self.work_joules / 1000, 1),
             },
+            "ride": self.recorder.status(),
             "config": self.config,
         }

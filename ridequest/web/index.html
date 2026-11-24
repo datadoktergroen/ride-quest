@@ -42,7 +42,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: v
 .stats { display: flex; gap: 22px; margin-top: 10px; flex-wrap: wrap; }
 .stats b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 label { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; }
-input[type=text], input[type=number] { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; width: 150px; }
+input[type=text], input[type=number], input[type=password] { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; width: 150px; }
 input[type=number] { width: 90px; }
 button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 7px; padding: 6px 12px; cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
@@ -54,6 +54,17 @@ tr.pressed td:first-child { color: var(--accent); font-weight: 700; }
 td.btn { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .hint { color: var(--muted); font-size: 13px; }
+.ridebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+a.button { display: inline-block; font-size: 14px; border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 7px; padding: 6px 12px; text-decoration: none; }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+table.rides td { font-variant-numeric: tabular-nums; }
+table.rides tr.sel td { color: var(--accent); }
+.previewgrid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; margin-top: 12px; }
+@media (max-width: 760px) { .previewgrid { grid-template-columns: 1fr; } }
+#routeMap { width: 100%; max-width: 300px; aspect-ratio: 1; background: var(--chip); border-radius: 10px; }
+label.stack { display: block; margin-bottom: 8px; }
+label.stack input, label.stack textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; }
+textarea { background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 13px; }
 .log { font-family: ui-monospace, Menlo, monospace; font-size: 12px; max-height: 220px; overflow: auto; color: var(--muted); white-space: pre-wrap; word-break: break-all; }
 .warn { background: color-mix(in srgb, var(--stop) 15%, transparent); color: var(--ink); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; display: none; }
 #sim { display: none; }
@@ -154,6 +165,50 @@ input[type=range] { width: 100%; }
         <button class="primary" id="saveBtn">Save</button>
         <button id="resetBtn">Reset to defaults</button>
         <span class="hint" id="saveHint"></span>
+      </div>
+    </section>
+
+    <section class="panel wide" id="rides">
+      <h2>Rides &amp; Strava</h2>
+      <div class="ridebar">
+        <span id="rideNow" class="hint">No ride yet: one starts when you pedal.</span>
+        <button id="finishBtn" style="display:none">Finish ride</button>
+      </div>
+      <div class="ridebar">
+        <span id="addonStatus" class="hint"></span>
+        <button id="addonBtn" style="display:none">Install WoW addon</button>
+      </div>
+      <div id="stravaSetup" style="display:none">
+        <p class="hint">One-time setup: create your own Strava API app at
+          <a href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a>.
+          Any name and website will do; set <b>Authorization Callback Domain</b> to <code>localhost</code>.
+          Then paste its Client ID and Client Secret here. They stay on this Mac.</p>
+        <label>Client ID <input type="text" id="stravaId" autocomplete="off"></label>
+        <label>Client Secret <input type="password" id="stravaSecret" autocomplete="off"></label>
+        <button id="stravaSave">Save</button>
+      </div>
+      <div class="ridebar" id="stravaConn" style="display:none">
+        <span id="stravaStatus" class="hint"></span>
+        <a id="stravaConnect" class="button primary" href="/strava/connect">Connect Strava</a>
+        <button id="stravaOff">Disconnect</button>
+        <button id="stravaReset">Change API app</button>
+      </div>
+      <table class="rides"><tbody id="rideList"></tbody></table>
+      <div id="preview" style="display:none">
+        <div class="previewgrid">
+          <svg id="routeMap" viewBox="0 0 300 300" role="img" aria-label="Your route in Azeroth"></svg>
+          <div>
+            <div class="warn" id="previewWarn"></div>
+            <label class="stack">Title <input type="text" id="postName"></label>
+            <label class="stack">Description <textarea id="postDesc" rows="7"></textarea></label>
+            <div class="ridebar">
+              <button class="primary" id="postBtn">Post to Strava</button>
+              <a id="tcxLink" class="button" href="#">Download TCX</a>
+              <button id="refreshPreview">Refresh route</button>
+              <span class="hint" id="postHint"></span>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -408,6 +463,107 @@ async function poll() {
   setTimeout(poll, 250);
 }
 poll();
+
+// ---- Rides & Strava ----------------------------------------------------------
+let selRide = null, rideInfo = null;
+const when = t => new Date(t * 1000).toLocaleString([], {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+
+async function pollRides() {
+  try {
+    const r = rideInfo = await fetch('/api/rides').then(x => x.json());
+    const c = r.current;
+    $('rideNow').textContent = c
+      ? `Recording since ${when(c.start)}: ${fmt(c.duration_s)} · ${c.avg_watts} W avg · ${c.kj} kJ`
+      : 'No ride in progress: one starts when you pedal, and ends 5 min after you stop.';
+    $('finishBtn').style.display = c ? '' : 'none';
+
+    const a = r.addon;
+    $('addonStatus').textContent = !a.installed
+      ? 'WoW addon not installed: without it there is no map.'
+      : a.log_updated ? `WoW addon installed · route log written ${when(a.log_updated)} (type /reload in WoW to update it)`
+      : 'WoW addon installed · no route log yet: log in to WoW, ride, then type /reload.';
+    $('addonBtn').style.display = a.installed ? 'none' : '';
+
+    const st = r.strava;
+    $('stravaSetup').style.display = st.configured ? 'none' : '';
+    $('stravaConn').style.display = st.configured ? '' : 'none';
+    $('stravaStatus').textContent = st.connected ? `Strava: connected${st.athlete ? ' as ' + st.athlete : ''}` : 'Strava: not connected';
+    $('stravaConnect').style.display = st.connected ? 'none' : '';
+    $('stravaOff').style.display = st.connected ? '' : 'none';
+    $('postBtn').disabled = !st.connected;
+
+    const tb = $('rideList'), key = JSON.stringify([r.rides, selRide]);
+    if (tb.dataset.key === key) { setTimeout(pollRides, 3000); return; }
+    tb.dataset.key = key;
+    tb.innerHTML = '';
+    r.rides.forEach(ride => {
+      const tr = document.createElement('tr');
+      tr.className = ride.id === selRide ? 'sel' : '';
+      tr.dataset.id = ride.id;
+      tr.innerHTML = `<td>${when(ride.start)}</td><td>${fmt(ride.duration_s)}</td><td>${ride.avg_watts} W</td><td>${ride.kj} kJ</td><td></td>`;
+      const cell = tr.lastChild;
+      if (ride.strava) {
+        const l = document.createElement('a'); l.href = ride.strava.url; l.target = '_blank'; l.textContent = 'On Strava ↗';
+        cell.appendChild(l);
+      } else {
+        const b = document.createElement('button'); b.textContent = 'Preview'; b.onclick = () => openPreview(ride.id);
+        cell.appendChild(b);
+      }
+      tb.appendChild(tr);
+    });
+    if (!r.rides.length) tb.innerHTML = '<tr><td class="hint">Finished rides show up here.</td></tr>';
+  } catch (e) { /* main poll reports lost connection */ }
+  setTimeout(pollRides, 3000);
+}
+pollRides();
+
+function drawRoute(track) {
+  const svg = $('routeMap');
+  if (!track.length) { svg.innerHTML = '<text x="150" y="155" text-anchor="middle" font-size="13" fill="currentColor" opacity=".6">No route for this ride</text>'; return; }
+  const lats = track.map(p => p[0]), lons = track.map(p => p[1]);
+  const k = Math.cos(lats[0] * Math.PI / 180);
+  const minX = Math.min(...lons) * k, maxX = Math.max(...lons) * k, minY = Math.min(...lats), maxY = Math.max(...lats);
+  const span = Math.max(maxX - minX, maxY - minY, 1e-6), pad = 20, sc = (300 - 2 * pad) / span;
+  const ox = pad + (300 - 2 * pad - (maxX - minX) * sc) / 2, oy = pad + (300 - 2 * pad - (maxY - minY) * sc) / 2;
+  const pts = track.map(([la, lo]) => `${(ox + (lo * k - minX) * sc).toFixed(1)},${(oy + (maxY - la) * sc).toFixed(1)}`);
+  const [sx, sy] = pts[0].split(','), [ex, ey] = pts[pts.length - 1].split(',');
+  svg.innerHTML = `<polyline points="${pts.join(' ')}" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`
+    + `<circle cx="${sx}" cy="${sy}" r="5" fill="var(--go)"/><circle cx="${ex}" cy="${ey}" r="5" fill="var(--stop)"/>`;
+}
+
+async function openPreview(id) {
+  selRide = id;
+  document.querySelectorAll('#rideList tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.id === id));
+  const p = await fetch('/api/rides/' + id).then(x => x.json());
+  $('preview').style.display = '';
+  $('postName').value = p.name;
+  $('postDesc').value = p.description;
+  $('previewWarn').style.display = p.warnings.length ? 'block' : 'none';
+  $('previewWarn').textContent = p.warnings.join(' ');
+  $('tcxLink').href = `/api/rides/${id}/tcx`;
+  $('postHint').textContent = rideInfo && !rideInfo.strava.connected ? 'Connect Strava first.' : '';
+  drawRoute(p.track);
+}
+
+$('finishBtn').onclick = () => post('/api/rides/finish').then(pollRides);
+$('refreshPreview').onclick = () => selRide && openPreview(selRide);
+$('addonBtn').onclick = async () => {
+  const r = await post('/api/addon/install');
+  $('addonStatus').textContent = r.error || 'Installed. Restart WoW (or /reload) and tick “Ride Quest” in the AddOns list.';
+};
+$('stravaSave').onclick = () => post('/api/strava/app', {client_id: $('stravaId').value, client_secret: $('stravaSecret').value});
+$('stravaOff').onclick = () => post('/api/strava/disconnect');
+$('stravaReset').onclick = () => post('/api/strava/app', {client_id: '', client_secret: ''});
+$('postBtn').onclick = async () => {
+  if (!selRide) return;
+  $('postBtn').disabled = true; $('postHint').textContent = 'Uploading…';
+  const r = await post(`/api/rides/${selRide}/strava`, {name: $('postName').value, description: $('postDesc').value});
+  $('postBtn').disabled = false;
+  if (r.error) { $('postHint').textContent = r.error; return; }
+  $('postHint').innerHTML = '';
+  const l = document.createElement('a'); l.href = r.url; l.target = '_blank'; l.textContent = 'Posted: open on Strava ↗';
+  $('postHint').appendChild(l);
+};
 </script>
 </body>
 </html>

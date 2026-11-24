@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Ride Quest
+## Notes: Logs your route, XP and quests so Ride Quest can draw them on Strava.
+## Author: Ride Quest
+## Version: 1.0
+## SavedVariables: RideQuestDB
+
+RideQuest.lua

@@ -68,7 +68,8 @@ def test_grade_packet():
 
 def make_hub(gate_open=True):
     import copy
-    hub = Hub(copy.deepcopy(config_mod.DEFAULTS), dry_run=True)
+    from ridequest.ride import RideRecorder
+    hub = Hub(copy.deepcopy(config_mod.DEFAULTS), dry_run=True, recorder=RideRecorder(None))
     hub.config["target_app"] = ""
     hub.gate.open = gate_open
     return hub
@@ -262,3 +263,99 @@ def test_gate_closes_without_readings():
     g = PowerGate()
     feed(g, [0, 300])
     assert g.check_stale(10.0) == "close"
+
+
+def test_letters_keep_their_key_code_with_shift_held():
+    import sys
+    if sys.platform != "darwin":
+        return
+    from ridequest.keys import KeyOutput
+    ko = KeyOutput()
+    assert ko._to_pynput("l").vk == 37      # the L key, not 0 (the A key)
+    assert ko._to_pynput("r").vk == 15
+    assert ko._to_pynput("a").vk == 0
+
+
+# ---- rides, WoW route, Strava export --------------------------------------------
+
+from ridequest.ride import RideRecorder, summarize
+from ridequest import wowtrack, export
+
+T0 = 1_790_000_000
+
+
+def _record(n=120, watts=200):
+    rec = RideRecorder(None)
+    rec.on_reading(T0 - 1, 0, 0, False)            # idle before: no ride yet
+    assert rec.current is None
+    for k in range(n):
+        rec.on_reading(T0 + k, watts, 85, k > 5)
+    rec.on_gate_open()
+    rec.on_press("a"); rec.on_press("a"); rec.on_press("up")
+    return rec
+
+
+def test_ride_recorder_and_summary():
+    rec = _record()
+    ride = rec.finish()
+    s = summarize(ride)
+    assert s["duration_s"] == 120 and s["avg_watts"] == 200 and s["np_watts"] == 200
+    assert s["kj"] == 24 and s["presses"] == 3 and s["top_buttons"][0] == ("a", 2)
+    assert s["gate_open_s"] == 114 and s["gate_opens"] == 1
+
+
+def test_short_ride_is_dropped_and_idle_finishes():
+    rec = _record(n=30)
+    assert rec.finish() is None
+    rec = _record()
+    rec.tick(T0 + 120 + 400)
+    assert rec.current is None
+
+
+SV = '''
+RideQuestDB = {
+["points"] = {
+"%d,1429,0.4100,0.6500,0,-8900.0,100.0,10,500,7600,1000",
+"%d,1429,0.4110,0.6510,0,-8890.0,100.0,10,900,7600,1000",
+"%d,1429,0.4120,0.6520,0,-8880.0,100.0,11,200,8800,1250",
+"%d,1436,0.5,0.5,0,-9500.0,500.0,11,300,8800,1250",
+},
+["events"] = {
+"%d,quest,123",
+"%d,kill,Kobold Vermin",
+},
+["maps"] = {
+[1429] = "Elwynn Forest",
+[1436] = "Westfall",
+},
+}
+''' % (T0, T0 + 2, T0 + 4, T0 + 6, T0 + 3, T0 + 5)
+
+
+def test_wow_log_to_route_and_stats():
+    log = wowtrack.parse(SV)
+    assert len(log["points"]) == 4 and log["maps"][1436] == "Westfall"
+    route = wowtrack.Route(log, T0, T0 + 120)
+    w = route.stats()
+    assert w["zones"] == ["Elwynn Forest", "Westfall"]
+    assert w["xp"] == 400 + 6700 + 200 + 100
+    assert w["level_from"] == 10 and w["level_to"] == 11 and w["quests"] == 1 and w["kills"] == 1
+    assert round(w["distance_m"]) == round(20 * 0.9144)      # the 600-yard hop to Westfall is a jump
+    lat1, _, _ = route.position(T0)
+    lat2, _, _ = route.position(T0 + 1)
+    assert lat2 > lat1                                       # +X is north: moving north
+
+
+def test_tcx_and_post_text():
+    ride = _record().finish()
+    route = wowtrack.Route(wowtrack.parse(SV), T0, T0 + 120)
+    xml = export.tcx(ride, route)
+    assert xml.count("<Trackpoint>") == 120 and "<ns3:Watts>200</ns3:Watts>" in xml
+    assert "<LatitudeDegrees>" in xml
+    from xml.dom.minidom import parseString
+    xml_doc = parseString(xml.encode())                      # well-formed
+    assert xml_doc.documentElement.tagName == "TrainingCenterDatabase"
+    assert export.title(ride, route) == "Ride Quest: Elwynn Forest → Westfall"
+    d = export.description(ride, route)
+    assert "Elwynn Forest, Westfall" in d and "level 10 → 11" in d and "1 quest " in d + " " and "+2s 50c" in d
+    assert "<Position>" not in export.tcx(ride, None)
