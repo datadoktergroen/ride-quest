@@ -12,7 +12,7 @@ from pathlib import Path
 from aiohttp import web
 
 from . import config as config_mod
-from . import export, wowtrack
+from . import export, wowmap, wowtrack
 from .hub import Hub
 from .strava import Strava, StravaError
 
@@ -100,6 +100,38 @@ def build_app(hub: Hub, sim: dict | None, port: int = 8777) -> web.Application:
         return web.Response(text=export.tcx(ride, route), content_type="application/xml",
                             headers={"Content-Disposition": f'attachment; filename="ridequest-{ride["id"]}.tcx"'})
 
+    def image_path(ride_id: str):
+        return (hub.recorder.save_dir or Path.home()) / f"{ride_id}.png"
+
+    def make_image(ride: dict) -> bytes | None:
+        route, _ = route_for(ride)
+        png = wowmap.render(ride, route, export.bike_distance_m(ride) / 1000) if route else None
+        if png:
+            image_path(ride["id"]).write_bytes(png)
+        return png
+
+    async def ride_image(r):
+        try:
+            ride = hub.recorder.load(r.match_info["id"])
+        except KeyError:
+            raise web.HTTPNotFound()
+        try:
+            png = await asyncio.to_thread(make_image, ride)
+        except OSError as e:
+            return web.json_response({"error": f"Couldn't get the zone map: {e}"}, status=502)
+        if not png:
+            raise web.HTTPNotFound(text="No route on a known zone map for this ride")
+        name = f"ridequest-{ride['id']}.png"
+        return web.Response(body=png, content_type="image/png",
+                            headers={"Content-Disposition": f'inline; filename="{name}"', "Cache-Control": "no-store"})
+
+    async def ride_reveal(r):
+        path = image_path(r.match_info["id"])
+        if not path.exists() or not r.match_info["id"].replace("-", "").isdigit():
+            raise web.HTTPNotFound()
+        subprocess.run(["open", "-R", str(path)], check=False)
+        return web.json_response({"ok": True})
+
     async def strava_app(r):
         body = await r.json()
         strava.set_app(str(body.get("client_id", "")), str(body.get("client_secret", "")))
@@ -182,6 +214,8 @@ def build_app(hub: Hub, sim: dict | None, port: int = 8777) -> web.Application:
     app.router.add_get("/api/rides/{id}", ride_preview)
     app.router.add_get("/api/rides/{id}/tcx", ride_tcx)
     app.router.add_post("/api/rides/{id}/strava", ride_post)
+    app.router.add_get("/api/rides/{id}/image.png", ride_image)
+    app.router.add_post("/api/rides/{id}/reveal", ride_reveal)
     app.router.add_post("/api/strava/app", strava_app)
     app.router.add_post("/api/strava/disconnect", strava_disconnect)
     app.router.add_get("/strava/connect", strava_connect)

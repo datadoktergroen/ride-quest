@@ -35,7 +35,7 @@ The app that launches Ride Quest needs two permissions: Terminal, iTerm, or whic
 
 ## Posting to Strava
 
-**The map.** An indoor ride has no GPS, so the map comes from the game. The small Ride Quest addon (in `wow-addon/RideQuest`, or click *Install WoW addon* on the page) notes your position every few seconds, along with level, XP, money, quest turn-ins, kills and deaths. Ride Quest turns those coordinates into a GPS track and places Azeroth in an empty stretch of the South Pacific, the way Zwift places Watopia. WoW only writes addon data to disk on `/reload` or logout, so type `/reload` before posting. `/rq` in game shows how many points are logged. The addon keeps three days of history.
+**The map.** An indoor ride has no GPS, so the map comes from the game. The small Ride Quest addon (in `wow-addon/RideQuest`, or click *Install WoW addon* on the page) notes your position every few seconds, along with level, XP, money, quest turn-ins and deaths. Ride Quest turns those coordinates into a GPS track and places Azeroth in an empty stretch of the South Pacific, the way Zwift places Watopia. WoW only writes addon data to disk on `/reload` or logout, so type `/reload` before posting. `/rq` in game shows how many points are logged. The addon keeps three days of history.
 
 **Rides.** A ride starts when you pedal and ends 5 minutes after you stop, when you click *Finish ride*, or when you quit Ride Quest. Rides shorter than a minute are dropped. They are saved in `~/.ride-quest/rides/`.
 
@@ -46,6 +46,8 @@ The app that launches Ride Quest needs two permissions: Terminal, iTerm, or whic
 3. Click *Connect Strava* and allow uploads.
 
 **Post.** Click *Preview* on a ride, edit the title and text if you like, then click *Post to Strava*. It is uploaded as a Virtual Ride. *Download TCX* gives you the file to upload by hand instead.
+
+**Share image.** The preview also draws your route on the real WoW zone map, with time, power and distance underneath. Strava doesn't let apps attach photos, so click *Save image* (or *Show in Finder*) and add it on Strava yourself: open the activity, then Edit → add photos. Zone bounds come from WoW's UiMapAssignment table (via wago.tools, bundled in `ridequest/data/zones.json`); the map art is Wowhead's copy of the in-game map, downloaded once per zone to `~/.ride-quest/maps/`. Map art © Blizzard Entertainment.
 
 ## Hardware
 

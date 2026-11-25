@@ -1,12 +1,11 @@
 """Turns a recorded ride (plus the WoW route, if any) into a TCX file and a Strava post."""
 from __future__ import annotations
 
-import math
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape
 
 from .ride import summarize
-from .wowtrack import JUMP_YARDS_PER_S, M_PER_YARD, Route
+from .wowtrack import Route
 
 
 def _iso(t: float) -> str:
@@ -30,12 +29,6 @@ def _gold(copper: int) -> str:
     return sign + " ".join(parts)
 
 
-def _haversine(a, b) -> float:
-    la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
-    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
-    return 2 * 6_371_000 * math.asin(math.sqrt(h))
-
-
 def title(ride: dict, route: Route | None) -> str:
     zones = route.zones() if route else []
     if len(zones) > 1:
@@ -46,15 +39,11 @@ def title(ride: dict, route: Route | None) -> str:
 
 
 def description(ride: dict, route: Route | None) -> str:
-    s = summarize(ride)
-    lines = [
-        f"🚴 {_hms(s['duration_s'])} on the trainer, {_hms(s['gate_open_s'])} of it moving in Azeroth",
-        f"⚡ {s['avg_watts']} W avg · {s['np_watts']} W NP · {s['max_watts']} W max · {s['kj']} kJ"
-        + (f" · {s['avg_cadence']} rpm" if s["avg_cadence"] else ""),
-    ]
+    """Only what Strava can't show itself: power, time, distance and calories come from the file."""
+    lines = []
     if route and route.points:
         w = route.stats()
-        lines.append(f"🗺 {w['distance_m'] / 1000:.1f} km through {', '.join(w['zones']) or 'Azeroth'}")
+        lines.append(f"🗺 {w['distance_m'] / 1000:.1f} km on foot through {', '.join(w['zones']) or 'Azeroth'}")
         bits = []
         if w["xp"]:
             bits.append(f"+{w['xp']:,} XP")
@@ -62,39 +51,59 @@ def description(ride: dict, route: Route | None) -> str:
             bits.append(f"level {w['level_from']} → {w['level_to']}")
         if w["quests"]:
             bits.append(f"{w['quests']} quest{'s' * (w['quests'] != 1)}")
-        if w["kills"]:
-            bits.append(f"{w['kills']} kill{'s' * (w['kills'] != 1)}")
         if w["deaths"]:
             bits.append(f"{w['deaths']} death{'s' * (w['deaths'] != 1)}")
         if w["money_copper"]:
             bits.append(_gold(w["money_copper"]))
         if bits:
             lines.append("⭐ " + " · ".join(bits))
-    lines.append(f"🎮 {s['presses']} button presses · gate opened {s['gate_opens']}×")
     lines.append("Pedal-powered World of Warcraft with Ride Quest")
     return "\n".join(lines)
+
+
+# Flat-road speed for a given power, like Zwift does, so Strava gets a bike distance
+# and counts moving time only while you pedal. Rider + bike 85 kg.
+MASS_KG, CRR, CDA, RHO = 85.0, 0.004, 0.32, 1.225
+
+
+def speed_from_power(watts: float) -> float:
+    if watts <= 0:
+        return 0.0
+    lo, hi = 0.0, 30.0
+    for _ in range(40):
+        v = (lo + hi) / 2
+        if (CRR * MASS_KG * 9.81 + 0.5 * RHO * CDA * v * v) * v < watts:
+            lo = v
+        else:
+            hi = v
+    return lo
+
+
+def bike_distance_m(ride: dict) -> float:
+    samples, dist = ride["samples"], 0.0
+    for i, (t, w, _cad, _gate) in enumerate(samples):
+        dt = min(5.0, samples[i + 1][0] - t) if i + 1 < len(samples) else 1.0
+        dist += speed_from_power(w) * dt
+    return dist
 
 
 def tcx(ride: dict, route: Route | None) -> str:
     s = summarize(ride)
     samples = ride["samples"]
-    pts, dist, prev = [], 0.0, None
-    for t, w, cad, _gate in samples:
-        pos = route.position(t) if route else None
+    pts, dist = [], 0.0
+    for i, (t, w, cad, _gate) in enumerate(samples):
+        dt = min(5.0, samples[i + 1][0] - t) if i + 1 < len(samples) else 1.0
+        v = speed_from_power(w)
         xml = [f"<Trackpoint><Time>{_iso(t)}</Time>"]
+        pos = route.position(t) if route else None
         if pos:
-            lat, lon, _ = pos
-            if prev is not None:
-                step = _haversine(prev[:2], (lat, lon))
-                if step < M_PER_YARD * JUMP_YARDS_PER_S * max(1.0, t - prev[2]):  # skip hearths and portals
-                    dist += step
-            prev = (lat, lon, t)
-            xml.append(f"<Position><LatitudeDegrees>{lat:.7f}</LatitudeDegrees>"
-                       f"<LongitudeDegrees>{lon:.7f}</LongitudeDegrees></Position>"
-                       f"<DistanceMeters>{dist:.1f}</DistanceMeters>")
-        xml.append(f"<Cadence>{max(0, min(254, int(cad)))}</Cadence>"
-                   f"<Extensions><ns3:TPX><ns3:Watts>{int(w)}</ns3:Watts></ns3:TPX></Extensions></Trackpoint>")
+            xml.append(f"<Position><LatitudeDegrees>{pos[0]:.7f}</LatitudeDegrees>"
+                       f"<LongitudeDegrees>{pos[1]:.7f}</LongitudeDegrees></Position>")
+        xml.append(f"<DistanceMeters>{dist:.1f}</DistanceMeters>"
+                   f"<Cadence>{max(0, min(254, int(cad)))}</Cadence>"
+                   f"<Extensions><ns3:TPX><ns3:Speed>{v:.2f}</ns3:Speed><ns3:Watts>{int(w)}</ns3:Watts></ns3:TPX></Extensions></Trackpoint>")
         pts.append("".join(xml))
+        dist += v * dt
     start = _iso(samples[0][0])
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'

@@ -20,6 +20,7 @@ M_PER_YARD = 0.9144
 M_PER_DEG_LAT = 111_320.0
 # Continents share coordinates, so shift each one sideways (yards east).
 CONTINENT_EAST_OFFSET = {0: 0.0, 1: -25_000.0}
+CONTINENTS = {"Azeroth", "Kalimdor", "Eastern Kingdoms", "Outland", "Northrend", "Cosmic"}  # not zones
 JUMP_YARDS_PER_S = 80   # faster than any flight path: a hearth, portal or loading screen
 
 
@@ -127,7 +128,7 @@ class Route:
         out = []
         for p in self.all_points:
             name = self.maps.get(p["map"])
-            if name and name != "?" and name not in out:
+            if name and name != "?" and name not in CONTINENTS and name not in out:
                 out.append(name)
         return out
 

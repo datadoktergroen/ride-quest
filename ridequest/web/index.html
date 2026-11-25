@@ -59,8 +59,9 @@ a.button { display: inline-block; font-size: 14px; border: 1px solid var(--line)
 a.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 table.rides td { font-variant-numeric: tabular-nums; }
 table.rides tr.sel td { color: var(--accent); }
-.previewgrid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; margin-top: 12px; }
+.previewgrid { display: grid; grid-template-columns: minmax(300px, 1.2fr) 1fr; gap: 16px; margin-top: 12px; }
 @media (max-width: 760px) { .previewgrid { grid-template-columns: 1fr; } }
+#shareImg { width: 100%; border-radius: 10px; display: block; margin-bottom: 8px; }
 #routeMap { width: 100%; max-width: 300px; aspect-ratio: 1; background: var(--chip); border-radius: 10px; }
 label.stack { display: block; margin-bottom: 8px; }
 label.stack input, label.stack textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; }
@@ -196,7 +197,15 @@ input[type=range] { width: 100%; }
       <table class="rides"><tbody id="rideList"></tbody></table>
       <div id="preview" style="display:none">
         <div class="previewgrid">
-          <svg id="routeMap" viewBox="0 0 300 300" role="img" aria-label="Your route in Azeroth"></svg>
+          <div>
+            <svg id="routeMap" viewBox="0 0 300 300" role="img" aria-label="Your route in Azeroth"></svg>
+            <a id="shareLink" href="#" target="_blank" style="display:none"><img id="shareImg" alt="Your route on the WoW map"></a>
+            <div class="ridebar" id="shareBar" style="display:none">
+              <a id="shareSave" class="button" href="#" download>Save image</a>
+              <button id="shareReveal">Show in Finder</button>
+            </div>
+            <div class="hint" id="shareHint"></div>
+          </div>
           <div>
             <div class="warn" id="previewWarn"></div>
             <label class="stack">Title <input type="text" id="postName"></label>
@@ -543,8 +552,27 @@ async function openPreview(id) {
   $('tcxLink').href = `/api/rides/${id}/tcx`;
   $('postHint').textContent = rideInfo && !rideInfo.strava.connected ? 'Connect Strava first.' : '';
   drawRoute(p.track);
+  showShareImage(id, p.track.length > 0);
 }
 
+function showShareImage(id, hasRoute) {
+  const img = $('shareImg'), url = `/api/rides/${id}/image.png?v=${Date.now()}`;
+  $('shareLink').style.display = $('shareBar').style.display = 'none';
+  $('routeMap').style.display = '';
+  $('shareHint').textContent = hasRoute ? 'Drawing your route on the WoW map…' : '';
+  if (!hasRoute) return;
+  img.onload = () => {
+    $('routeMap').style.display = 'none';
+    $('shareLink').style.display = $('shareBar').style.display = '';
+    $('shareLink').href = $('shareSave').href = url;
+    $('shareSave').download = `ridequest-${id}.png`;
+    $('shareHint').textContent = 'After posting, add this image to the activity on Strava: Edit → add photos.';
+  };
+  img.onerror = () => { $('shareHint').textContent = 'No WoW map for this route (it may be in a city, dungeon or an unknown zone).'; };
+  img.src = url;
+}
+
+$('shareReveal').onclick = () => selRide && post(`/api/rides/${selRide}/reveal`);
 $('finishBtn').onclick = () => post('/api/rides/finish').then(pollRides);
 $('refreshPreview').onclick = () => selRide && openPreview(selRide);
 $('addonBtn').onclick = async () => {

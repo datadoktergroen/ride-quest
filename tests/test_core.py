@@ -359,3 +359,22 @@ def test_tcx_and_post_text():
     d = export.description(ride, route)
     assert "Elwynn Forest, Westfall" in d and "level 10 → 11" in d and "1 quest " in d + " " and "+2s 50c" in d
     assert "<Position>" not in export.tcx(ride, None)
+    assert "button presses" not in d and "W avg" not in d
+    assert 9.0 < export.speed_from_power(200) < 11.0          # ~35 km/h on the flat
+    assert export.speed_from_power(0) == 0
+
+
+def test_share_image_on_zone_map(monkeypatch):
+    from PIL import Image
+    from ridequest import wowmap
+    z = wowmap.ZONES["1429"]                                  # Elwynn Forest
+    assert z["name"] == "Elwynn Forest" and z["area"] == 12
+    x, y = wowmap.project(z, -8900.0, 100.0)
+    assert 0 < x < 1 and 0 < y < 1
+    monkeypatch.setattr(wowmap, "map_art", lambda area: Image.new("RGB", (1024, 683), (90, 120, 60)))
+    ride = _record().finish()
+    route = wowtrack.Route(wowtrack.parse(SV), T0, T0 + 120)
+    assert wowmap.pick_zone(route) == "1429"
+    png = wowmap.render(ride, route, 4.2)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert Image.open(__import__("io").BytesIO(png)).width == wowmap.OUT_W

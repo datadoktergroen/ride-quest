@@ -1,12 +1,12 @@
 -- Ride Quest route logger.
 -- Every 2 s it notes where you are (only when you moved, or every 30 s), plus level,
--- XP and money. Quest turn-ins, kills and deaths are logged as events.
+-- XP and money. Quest turn-ins, level-ups and deaths are logged as events.
+-- (No kill count: this client keeps the combat log away from addons.)
 -- WoW writes this to disk on /reload or logout; Ride Quest reads it from
 -- WTF/Account/<account>/SavedVariables/RideQuest.lua.
 
 local KEEP_S = 3 * 24 * 3600   -- forget anything older than 3 days
 local lastX, lastY, lastT = nil, nil, 0
-local playerGUID
 
 local function db()
   RideQuestDB = RideQuestDB or {}
@@ -59,26 +59,19 @@ f:RegisterEvent("PLAYER_LOGIN")
 f:RegisterEvent("QUEST_TURNED_IN")
 f:RegisterEvent("PLAYER_LEVEL_UP")
 f:RegisterEvent("PLAYER_DEAD")
-f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
 f:SetScript("OnEvent", function(_, ev, ...)
   if ev == "PLAYER_LOGIN" then
     local d = db()
     d.points = prune(d.points)
     d.events = prune(d.events)
-    playerGUID = UnitGUID("player")
-    sample(true)
-    C_Timer.NewTicker(2, function() sample(false) end)
+    pcall(sample, true)
+    C_Timer.NewTicker(2, function() pcall(sample, false) end)
   elseif ev == "QUEST_TURNED_IN" then
     event("quest", (...))
   elseif ev == "PLAYER_LEVEL_UP" then
     event("level", (...))
   elseif ev == "PLAYER_DEAD" then
     event("death", "")
-  elseif ev == "COMBAT_LOG_EVENT_UNFILTERED" then
-    local _, sub, _, src, _, _, _, _, destName = CombatLogGetCurrentEventInfo()
-    if sub == "PARTY_KILL" and src == playerGUID then
-      event("kill", (destName or ""):gsub(",", " "))
-    end
   end
 end)
 
