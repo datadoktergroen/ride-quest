@@ -41,9 +41,14 @@ def status_title(s: dict | None) -> str:
 
 class Bar(NSObject):
     def initWithPort_(self, port):
+        return self.initWithPort_opener_(port, None)
+
+    def initWithPort_opener_(self, port, opener):
+        """opener: inside the desktop app, shows its window (and Quit ends the whole app)."""
         self = objc.super(Bar, self).init()
         if self is None:
             return None
+        self.opener = opener
         self.base = f"http://127.0.0.1:{port}"
         self.misses = 0
         self.last = None
@@ -64,7 +69,8 @@ class Bar(NSObject):
             if action == "togglePause:":
                 self.pause_item = mi
         menu.addItem_(NSMenuItem.separatorItem())
-        quit_item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_("Hide this icon", "quit:", "")
+        quit_item = NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
+            "Quit Ride Quest" if opener else "Hide this icon", "quit:", "")
         quit_item.setTarget_(self)
         menu.addItem_(quit_item)
         self.item.setMenu_(menu)
@@ -81,7 +87,7 @@ class Bar(NSObject):
         except Exception:
             s = None
             self.misses += 1
-            if self.misses * POLL_S > GIVE_UP_S:
+            if self.misses * POLL_S > GIVE_UP_S and not self.opener:
                 NSApplication.sharedApplication().terminate_(None)
                 return
         self.last = s
@@ -97,7 +103,10 @@ class Bar(NSObject):
             self.detail.setTitle_("Ride Quest not reachable")
 
     def openPage_(self, _sender):
-        webbrowser.open(self.base)
+        if self.opener:
+            self.opener()
+        else:
+            webbrowser.open(self.base)
 
     def togglePause_(self, _sender):
         paused = not (self.last or {}).get("paused", False)

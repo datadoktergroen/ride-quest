@@ -233,7 +233,8 @@ async def _sim_trainer(hub: Hub, sim: dict):
         await asyncio.sleep(1.0)  # the Kickr Core sends one reading per second
 
 
-async def amain(args):
+async def amain(args, on_ready=None):
+    """Runs until cancelled. on_ready(url) is called once the page is being served."""
     hub = Hub(config_mod.load(), dry_run=args.dry_run)
     sim = {"watts": 0} if args.sim else None
     tasks = [asyncio.create_task(hub.run())]
@@ -248,7 +249,9 @@ async def amain(args):
     await web.TCPSite(runner, "127.0.0.1", args.port).start()
     url = f"http://127.0.0.1:{args.port}"
     print(f"Ride Quest running — open {url}  (Ctrl+C to quit)")
-    if not args.no_browser:
+    if on_ready:
+        on_ready(url)
+    elif not args.no_browser:
         webbrowser.open(url)
     bar = None
     if sys.platform == "darwin" and not args.no_menubar:

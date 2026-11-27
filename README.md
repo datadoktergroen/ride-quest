@@ -16,7 +16,7 @@ uv venv && uv pip install -e .
 .venv/bin/ride-quest
 ```
 
-This opens http://127.0.0.1:8777, where you set the threshold and the mappings. Settings are saved to `~/.ride-quest/config.json`.
+This opens http://127.0.0.1:8777, where you set the gate and the mappings. Settings are saved to `~/.ride-quest/config.json`.
 
 Options:
 
@@ -26,12 +26,29 @@ Options:
 | `--dry-run` | Show the keys in the UI without typing them. |
 | `-v` | Verbose logs. |
 
+## Desktop app
+
+Ride Quest also comes as a regular Mac app: its own window, a Dock icon, and the watts in the menu bar.
+
+```bash
+uv pip install -e . pyinstaller
+scripts/build-app.sh --install
+```
+
+This builds `dist/Ride Quest.app` and copies it to `/Applications`. Then open it like any other app.
+
+- Closing the window keeps Ride Quest running, so you can ride with WoW in front. Click the Dock icon or the menu bar item to bring the window back. ⌘Q quits and saves the current ride.
+- Links to Strava and Connect Strava open in your browser. Downloads (TCX, share image) go to `~/Downloads`.
+- Logs go to `~/.ride-quest/ride-quest.log`.
+- Only one Ride Quest can run at a time, because both use port 8777. Quit the terminal one first.
+- To try the window without building: `.venv/bin/ride-quest-app` (add `--sim` for the simulator).
+
 ## macOS permissions (one time)
 
-The app that launches Ride Quest needs two permissions: Terminal, iTerm, or whichever one you use.
+The app that launches Ride Quest needs two permissions. That's Ride Quest.app itself, or Terminal, iTerm, or whichever terminal you use.
 
 1. **Bluetooth.** macOS asks on the first scan. Allow it.
-2. **Accessibility.** This lets Ride Quest type into other apps. Go to System Settings → Privacy & Security → Accessibility and add your terminal app. Then restart the terminal.
+2. **Accessibility.** This lets Ride Quest type into other apps. Go to System Settings → Privacy & Security → Accessibility and add Ride Quest.app or your terminal app. Then restart it. The app you build yourself isn't signed with a developer certificate, so after a rebuild macOS may ask again: remove Ride Quest from the list and add it back.
 
 ## Posting to Strava
 
