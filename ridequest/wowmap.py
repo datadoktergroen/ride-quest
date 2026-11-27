@@ -1,4 +1,4 @@
-"""A share image: your ride drawn on the real WoW zone map, with the key stats.
+"""A share image: your ride drawn on the real WoW zone map. Strava shows the stats itself.
 
 Zone bounds (world yards per UiMap) come from WoW's UiMapAssignment table, via wago.tools,
 bundled in data/zones.json. The map art is Wowhead's copy of the in-game zone map,
@@ -8,20 +8,29 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import urllib.request
 from collections import Counter
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
-from .ride import summarize
 from .wowtrack import JUMP_YARDS_PER_S, Route
 
 ZONES: dict[str, dict] = json.loads((Path(__file__).parent / "data" / "zones.json").read_text())
 CACHE = Path.home() / ".ride-quest" / "maps"
 MAP_URL = "https://wow.zamimg.com/images/wow/classic/maps/enus/original/{area}.jpg"
 OUT_W = 1600
-FONT_DIR = Path("/System/Library/Fonts/Supplemental")
+# Sizes are px on the 1600 px wide image.
+LINE_RGB, LINE_W = (255, 196, 40), 7            # gold
+OUTLINE_RGBA, OUTLINE_W = (40, 24, 6, 230), 1.5  # thin border on each side; None for none
+SHADOW_RGBA, SHADOW_BLUR = (0, 0, 0, 170), 6     # soft halo under the route; None for none
+MIN_STEP_PX = 12        # ignore smaller moves: standing, fighting, looting
+KNOT_PX, KNOT_LEN_PX = 16, 160   # a detour shorter than this that comes back this close is cut out
+LOOP_ROUNDNESS = 0.5    # ...unless it's this round (1 = a circle): then it's a real loop you walked
+SMOOTH_ROUNDS = 3       # Chaikin corner cutting
+SNAP_PX = 9             # a later pass this close to an earlier one is laid on top of it
+SNAP_SKIP_PX = 60       # ...but not onto the stretch you just walked
 
 
 def project(zone: dict, wx: float, wy: float) -> tuple[float, float]:
@@ -54,15 +63,6 @@ def map_art(area: int) -> Image.Image:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     return Image.open(path).convert("RGB")
-
-
-def _font(size: int, bold: bool = False):
-    for name in (("Georgia Bold.ttf" if bold else "Georgia.ttf"),):
-        try:
-            return ImageFont.truetype(str(FONT_DIR / name), size)
-        except OSError:
-            pass
-    return ImageFont.load_default(size=size)
 
 
 def _segments(zone: dict, route: Route) -> list[list[tuple[float, float]]]:
@@ -98,13 +98,109 @@ def _crop_box(segs, w: int, h: int) -> tuple[int, int, int, int]:
     return round(left), round(top), round(left + bw), round(top + bh)
 
 
-def _fmt_time(s: int) -> str:
-    h, m = divmod(s // 60, 60)
-    return f"{h}:{m:02d} h" if h else f"{m} min"
+def _drop_small_moves(pts):
+    kept = [pts[0]]
+    for p in pts[1:]:
+        if math.dist(p, kept[-1]) >= MIN_STEP_PX:
+            kept.append(p)
+    if math.dist(pts[-1], kept[-1]) > 0:
+        kept.append(pts[-1])
+    return kept
 
 
-def render(ride: dict, route: Route, bike_km: float) -> bytes | None:
-    """PNG bytes, or None when the ride has no route on a known zone."""
+def _roundness(loop, length):
+    """4π·area / length²: 1 for a circle, about 0 for out-and-back or a squiggle."""
+    area = abs(sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(loop, loop[1:] + loop[:1]))) / 2
+    return 4 * math.pi * area / length ** 2 if length else 0.0
+
+
+def _cut_knots(pts):
+    """Cut out knots: where you came back near the same spot after a short detour (fighting,
+    looting, a quest giver), keep only the way through. Round loops are real, so they stay."""
+    out, i = [], 0
+    while i < len(pts):
+        out.append(pts[i])
+        run, back = 0.0, None
+        for j in range(i + 1, len(pts)):
+            run += math.dist(pts[j - 1], pts[j])
+            if run > KNOT_LEN_PX:
+                break
+            if j - i >= 3 and math.dist(pts[i], pts[j]) < KNOT_PX and _roundness(pts[i:j + 1], run) < LOOP_ROUNDNESS:
+                back = j  # keep looking: the latest return closes the whole knot
+        i = back if back else i + 1
+    return out
+
+
+def _chaikin(pts):
+    for _ in range(SMOOTH_ROUNDS):
+        if len(pts) < 3:
+            break
+        out = [pts[0]]
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            out += [(0.75 * ax + 0.25 * bx, 0.75 * ay + 0.25 * by), (0.25 * ax + 0.75 * bx, 0.25 * ay + 0.75 * by)]
+        out.append(pts[-1])
+        pts = out
+    return pts
+
+
+def _nearest_on_segment(p, a, b):
+    (px, py), (ax, ay), (bx, by) = p, a, b
+    dx, dy = bx - ax, by - ay
+    t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    return ax + t * dx, ay + t * dy
+
+
+def _merge_passes(lines):
+    """Where you walk a stretch again, lay the new pass exactly on the earlier one, so it's
+    drawn as one line instead of two half-overlapping ones. Fades in over SNAP_PX..2*SNAP_PX."""
+    cell, grid, out = SNAP_PX * 2, {}, []
+    for line in lines:
+        done, run = [], 0.0
+        for k, p in enumerate(line):
+            if k:
+                run += math.dist(line[k - 1], p)
+            best, best_d = None, SNAP_PX * 2
+            cx, cy = int(p[0] // cell), int(p[1] // cell)
+            for gx in (cx - 1, cx, cx + 1):
+                for gy in (cy - 1, cy, cy + 1):
+                    for a, b, at in grid.get((gx, gy), ()):
+                        if at[1] > run - SNAP_SKIP_PX and at[0] is line:
+                            continue  # the bit you just walked
+                        q = _nearest_on_segment(p, a, b)
+                        d = math.dist(p, q)
+                        if d < best_d:
+                            best, best_d = q, d
+            if best:
+                w = min(1.0, (2 * SNAP_PX - best_d) / SNAP_PX)
+                p = (p[0] + w * (best[0] - p[0]), p[1] + w * (best[1] - p[1]))
+            if done:
+                a = done[-1]
+                for gx in range(int(min(a[0], p[0]) // cell), int(max(a[0], p[0]) // cell) + 1):
+                    for gy in range(int(min(a[1], p[1]) // cell), int(max(a[1], p[1]) // cell) + 1):
+                        grid.setdefault((gx, gy), []).append((a, p, (line, run)))
+            done.append(p)
+        out.append(done)
+    return out
+
+
+def _route_px(segs, to_px):
+    lines = []
+    for seg in segs:
+        pts = _drop_small_moves([to_px(x, y) for x, y in seg])
+        lines.append(_chaikin(_cut_knots(pts)))
+    return _merge_passes(lines)
+
+
+def _stroke(d, lines, color, width):
+    r = width / 2
+    for pts in lines:
+        d.line(pts, fill=color, width=round(width), joint="curve")
+        for x, y in (pts[0], pts[-1]):  # round ends
+            d.ellipse([x - r, y - r, x + r, y + r], fill=color)
+
+
+def render(route: Route) -> bytes | None:
+    """The zone map with your route on it, nothing else. PNG bytes, or None without a route on a known zone."""
     zid = pick_zone(route) if route and route.points else None
     if not zid:
         return None
@@ -119,40 +215,23 @@ def render(ride: dict, route: Route, bike_km: float) -> bytes | None:
     img = art.crop(box).resize((OUT_W, round((box[3] - box[1]) * scale)), Image.LANCZOS)
     to_px = lambda x, y: ((x * W - box[0]) * scale, (y * H - box[1]) * scale)
 
-    d = ImageDraw.Draw(img, "RGBA")
-    lw = max(6, OUT_W // 200)
-    for seg in segs:
-        pts = [to_px(x, y) for x, y in seg]
-        d.line(pts, fill=(20, 12, 4, 200), width=lw * 2 + 4, joint="curve")
-        d.line(pts, fill=(255, 196, 40, 255), width=lw, joint="curve")
-    r = lw * 1.6
-    for (x, y), color in ((to_px(*segs[0][0]), (60, 200, 90)), (to_px(*segs[-1][-1]), (220, 50, 40))):
-        d.ellipse([x - r, y - r, x + r, y + r], fill=color, outline=(20, 12, 4), width=3)
-
-    # Stats band along the bottom.
-    s, w = summarize(ride), route.stats()
-    band_h = 190
-    band = Image.new("RGBA", (img.width, band_h), (16, 12, 8, 215))
+    # Draw the route 3x larger and scale it down, so the line comes out smooth. Border and
+    # fill each go on in one go, so where passes meet they join like roads on a map.
+    ss = 3
+    lines = [[(x * ss, y * ss) for x, y in line] for line in _route_px(segs, to_px)]
+    size = (img.width * ss, img.height * ss)
     img = img.convert("RGBA")
-    img.alpha_composite(band, (0, img.height - band_h))
-    d = ImageDraw.Draw(img)
-    zones = [z for z in w["zones"]] or [zone["name"]]
-    d.text((48, img.height - band_h + 26), " → ".join(zones[:3]), font=_font(54, True), fill=(255, 205, 60))
-    stats = [
-        (_fmt_time(s["duration_s"]), "time"),
-        (f"{s['avg_watts']} W", "avg power"),
-        (f"{bike_km:.1f} km", "on the bike"),
-        (f"{w['distance_m'] / 1000:.1f} km", "in Azeroth"),
-    ]
-    if w["xp"]:
-        stats.append((f"+{w['xp']:,}", "XP"))
-    col = (img.width - 96) / len(stats)
-    for i, (value, label) in enumerate(stats):
-        x = 48 + i * col
-        d.text((x, img.height - band_h + 100), value, font=_font(44, True), fill=(245, 238, 225))
-        d.text((x, img.height - band_h + 150), label, font=_font(24), fill=(190, 178, 160))
-    d.text((img.width - 48, img.height - band_h + 40), "RIDE QUEST", font=_font(26, True),
-           fill=(190, 178, 160), anchor="ra")
+    width = LINE_W + (2 * OUTLINE_W if OUTLINE_RGBA else 0)
+    if SHADOW_RGBA:
+        shadow = Image.new("RGBA", size, (0, 0, 0, 0))
+        _stroke(ImageDraw.Draw(shadow), lines, SHADOW_RGBA, width * ss)
+        img.alpha_composite(shadow.resize(img.size, Image.LANCZOS).filter(ImageFilter.GaussianBlur(SHADOW_BLUR)))
+    layer = Image.new("RGBA", size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    if OUTLINE_RGBA:
+        _stroke(d, lines, OUTLINE_RGBA, width * ss)
+    _stroke(d, lines, (*LINE_RGB, 255), LINE_W * ss)
+    img.alpha_composite(layer.resize(img.size, Image.LANCZOS))
 
     out = io.BytesIO()
     img.convert("RGB").save(out, "PNG", optimize=True)

@@ -1,3 +1,4 @@
+import math
 import struct
 import time
 
@@ -375,6 +376,23 @@ def test_share_image_on_zone_map(monkeypatch):
     ride = _record().finish()
     route = wowtrack.Route(wowtrack.parse(SV), T0, T0 + 120)
     assert wowmap.pick_zone(route) == "1429"
-    png = wowmap.render(ride, route, 4.2)
+    png = wowmap.render(route)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
     assert Image.open(__import__("io").BytesIO(png)).width == wowmap.OUT_W
+
+
+def test_route_cleanup_cuts_knots_and_merges_passes():
+    from ridequest import wowmap
+    # A knot on the way: walk north, a few steps out to a mob and back, carry on north.
+    knot = [(0, 0), (0, 20), (0, 40), (25, 44), (50, 46), (24, 41), (2, 42), (0, 60), (0, 80)]
+    out = wowmap._cut_knots(knot)
+    assert (25, 44) not in out and (50, 46) not in out and out[-1] == (0, 80)
+    # A round loop is a real one you walked: keep it.
+    circle = [(60 + 30 * math.sin(a / 8 * 2 * math.pi), 30 - 30 * math.cos(a / 8 * 2 * math.pi)) for a in range(9)]
+    walk = [(0, 0), (30, 0)] + circle + [(90, 0), (120, 0)]
+    assert len(wowmap._cut_knots(walk)) == len(walk)
+    # Out and back along a road, 4 px apart: the way back lands on the way out.
+    out_and_back = [(x, 0.0) for x in range(0, 400, 12)] + [(x, 4.0) for x in range(396, -1, -12)]
+    merged = wowmap._merge_passes([out_and_back])[0]
+    back = merged[len(merged) // 2 + 10:-10]
+    assert all(abs(y) < 0.01 for _, y in back)

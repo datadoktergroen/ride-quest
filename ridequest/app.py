@@ -105,7 +105,7 @@ def build_app(hub: Hub, sim: dict | None, port: int = 8777) -> web.Application:
 
     def make_image(ride: dict) -> bytes | None:
         route, _ = route_for(ride)
-        png = wowmap.render(ride, route, export.bike_distance_m(ride) / 1000) if route else None
+        png = wowmap.render(route) if route else None
         if png:
             image_path(ride["id"]).write_bytes(png)
         return png

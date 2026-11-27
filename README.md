@@ -64,7 +64,7 @@ The app that launches Ride Quest needs two permissions. That's Ride Quest.app it
 
 **Post.** Click *Preview* on a ride, edit the title and text if you like, then click *Post to Strava*. It is uploaded as a Virtual Ride. *Download TCX* gives you the file to upload by hand instead.
 
-**Share image.** The preview also draws your route on the real WoW zone map, with time, power and distance underneath. Strava doesn't let apps attach photos, so click *Save image* (or *Show in Finder*) and add it on Strava yourself: open the activity, then Edit → add photos. Zone bounds come from WoW's UiMapAssignment table (via wago.tools, bundled in `ridequest/data/zones.json`); the map art is Wowhead's copy of the in-game map, downloaded once per zone to `~/.ride-quest/maps/`. Map art © Blizzard Entertainment.
+**Share image.** The preview also draws your route on the real WoW zone map, with nothing else on it (Strava shows the stats). Strava doesn't let apps attach photos, so click *Save image* (or *Show in Finder*) and add it on Strava yourself: open the activity, then Edit → add photos. Zone bounds come from WoW's UiMapAssignment table (via wago.tools, bundled in `ridequest/data/zones.json`); the map art is Wowhead's copy of the in-game map, downloaded once per zone to `~/.ride-quest/maps/`. Map art © Blizzard Entertainment.
 
 ## Hardware
 
