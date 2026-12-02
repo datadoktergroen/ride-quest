@@ -396,3 +396,59 @@ def test_route_cleanup_cuts_knots_and_merges_passes():
     merged = wowmap._merge_passes([out_and_back])[0]
     back = merged[len(merged) // 2 + 10:-10]
     assert all(abs(y) < 0.01 for _, y in back)
+
+
+def test_bar_mapping_presses_the_bars_key():
+    hub = make_hub()
+    hub.config["mappings"] = {"a": "@bar", "left": "@bar", "up": "@bar"}
+    hub.on_button("a", True)
+    hub.on_button("left", True)
+    hub.on_button("up", True)        # D-pad up has no place on the bar: nothing
+    assert hub.keys.counts == {"num1": 1, "f14": 1}
+    hub.on_button("a", False)
+    hub.on_button("left", False)
+    assert hub.keys.counts == {}
+    assert hub.snapshot()["bar_slots"]["a"] == "bar slot 1 (num1)"
+
+
+def test_bar_layout_matches_the_addon():
+    import re
+    from pathlib import Path
+    from ridequest import bar
+    from ridequest.keys import parse_combo
+    lua = (Path(__file__).parent.parent / "wow-addon" / "RideQuest" / "Bar.lua").read_text()
+    rows = re.findall(r'\{input = "(\w+)",\s*slot = (\d+),\s*key = "(\w+)"', lua)
+    assert {i: (int(s), k) for i, s, k in rows} == {i: (s, bar.wow_key(k)) for i, (s, k) in bar.BAR.items()}
+    assert sorted(s for s, _ in bar.BAR.values()) == list(range(1, 13))  # one main bar page
+    for _, key in bar.BAR.values():
+        assert parse_combo(key) == [key]
+    assert f'RIDEQUEST_AUTORUN_KEY = "{bar.wow_key(bar.ADDON_ACTIONS["@autorun"])}"' in lua
+    assert 'SetOverrideBinding(header, true, RIDEQUEST_AUTORUN_KEY, "STARTAUTORUN")' in lua
+
+
+def test_long_press_taps_once_after_holding():
+    from ridequest.hub import split_long
+    assert split_long("w >2s ctrl+s") == ("w", 2.0, "ctrl+s")
+    assert split_long("@bar >1.5s @pause") == ("@bar", 1.5, "@pause")
+    assert split_long("shift+tab") == ("shift+tab", 0.0, "")
+    hub = make_hub()
+    hub._output_allowed = lambda: True
+    hub.config["mappings"] = {"up": "w >2s ctrl+s", "down": "s >2s @autorun"}
+    hub.on_button("up", True)
+    assert hub.keys.counts == {"w": 1}
+    start = hub.held_since["up"]
+    hub._tick(start + 1.0)
+    assert "↓ctrl" not in hub.keys.sent            # not yet
+    hub._tick(start + 2.1)
+    hub._tick(start + 3.0)
+    assert hub.keys.sent.count("↓s") == 1          # tapped once, while w stays held
+    assert hub.keys.counts == {"w": 1}
+    hub.on_button("up", False)
+    assert hub.keys.counts == {}
+    hub.on_button("up", True)                      # a short press: no autorun
+    hub.on_button("up", False)
+    hub._tick(time.monotonic() + 5)
+    assert hub.keys.sent.count("↓s") == 1
+    hub.on_button("down", True)                    # @autorun: the addon's autorun key
+    hub._tick(hub.held_since["down"] + 2.5)
+    assert "↓f16" in hub.keys.sent and hub.keys.counts == {"s": 1}

@@ -52,6 +52,7 @@ td, th { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line
 th { font-size: 12px; color: var(--muted); font-weight: 600; }
 tr.pressed td:first-child { color: var(--accent); font-weight: 700; }
 td.btn { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+.barnote:empty { display: none; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .hint { color: var(--muted); font-size: 13px; }
 .ridebar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
@@ -148,7 +149,10 @@ input[type=range] { width: 100%; }
         <span class="hint" id="learnHint"></span>
       </div>
       <p class="hint">Click ⌨ and press a key or combo to record it, or type it: <code>1</code>, <code>space</code>, <code>shift+tab</code>, <code>num_divide</code>. Buttons are held as long as you hold them.
-        Actions: <code>@harder</code>, <code>@easier</code> (resistance), <code>@pause</code>.</p>
+        Long press: <code>w &gt;2s @autorun</code> holds W, and starts autorun once if you keep holding 2 s.
+        Actions: <code>@harder</code>, <code>@easier</code> (resistance), <code>@pause</code>,
+        <code>@autorun</code>: start autorun (needs the Ride Quest addon),
+        <code>@bar</code>: press this button's place on the Ride Quest bar in WoW (A/B/Y/Z, the shifters, the third buttons and D-pad left/right have one).</p>
     </section>
 
     <section class="panel wide">
@@ -234,7 +238,7 @@ input[type=range] { width: 100%; }
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let cfg = null, last = null, dirty = false;
+let cfg = null, last = null, dirty = false, barSlots = {};
 
 const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})}).then(r => r.json());
 const fmt = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -262,7 +266,14 @@ function addRow(button, action) {
   tr.innerHTML = `<td class="btn"></td><td><input type="text" class="key"></td><td><button class="del" title="Remove">✕</button></td>`;
   tr.children[0].textContent = button;
   const inp = tr.querySelector('input'); inp.value = action;
-  inp.addEventListener('input', markDirty);
+  const note = document.createElement('div'); note.className = 'hint barnote';
+  inp.after(note);
+  const showBar = () => {
+    note.textContent = inp.value.trim() !== '@bar' ? ''
+      : (barSlots[button] ? `Ride Quest bar: ${barSlots[button]}` : 'This button has no place on the Ride Quest bar');
+  };
+  showBar();
+  inp.addEventListener('input', () => { markDirty(); showBar(); });
   makeKeyField(inp);
   tr.querySelector('button.del').onclick = () => { tr.remove(); markDirty(); };
   $('maps').appendChild(tr);
@@ -410,6 +421,7 @@ async function poll() {
   try {
     const s = await fetch('/api/state' + (testActive() ? '?test=1' : '')).then(r => r.json());
     last = s;
+    barSlots = s.bar_slots || {};
     if (!cfg) { cfg = s.config; renderConfig(); }
     else if (!dirty) { cfg = s.config; $('grade').value = cfg.resistance.grade_percent; }
 

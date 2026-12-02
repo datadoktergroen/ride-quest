@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections import deque
 
+from . import bar
 from . import config as config_mod
 from .gate import PowerGate
 from .keys import KeyOutput, accessibility_trusted, frontmost_app
@@ -14,6 +16,18 @@ from .ride import RideRecorder
 log = logging.getLogger("hub")
 STALE_POWER_S = 3.0
 TEST_MODE_GRACE_S = 1.0  # the page re-confirms every 250 ms while its test box has focus
+
+
+LONG_PRESS = re.compile(r"\s*>\s*(\d+(?:\.\d+)?)\s*s\s+")
+
+
+def split_long(action: str) -> tuple[str, float, str]:
+    """'w >2s ctrl+s' -> ('w', 2.0, 'ctrl+s'): hold w; still held after 2 s, tap ctrl+s.
+    Without '>': (action, 0, '')."""
+    parts = LONG_PRESS.split(action, maxsplit=1)
+    if len(parts) == 3:
+        return parts[0].strip(), float(parts[1]), parts[2].strip()
+    return action.strip(), 0.0, ""
 
 
 class Hub:
@@ -42,6 +56,8 @@ class Hub:
         self.learned: str | None = None
         self.events: deque[str] = deque(maxlen=30)
         self.pressed: set[str] = set()
+        self.held_since: dict[str, float] = {}  # button -> when it went down (for long presses)
+        self.long_fired: set[str] = set()
         self.button_holders: dict[str, set[str]] = {}  # button -> devices reporting it down
         self.known_buttons: set[str] = set(cfg["mappings"])
 
@@ -125,6 +141,12 @@ class Hub:
         action = self.config["mappings"].get(button, "")
         if down:
             self.events.appendleft(f"▼ {button} → {action or '(unmapped)'}")
+        if down:
+            self.held_since[button] = time.monotonic()
+            self.long_fired.discard(button)
+        else:
+            self.held_since.pop(button, None)
+        action = bar.resolve(button, split_long(action)[0])
         if not action:
             return
         if action.startswith("@"):
@@ -225,9 +247,20 @@ class Hub:
             # Buttons still held when the gate (re)opens or WoW comes back to the
             # front start working again, so holding forward keeps you moving.
             for button in sorted(self.pressed):
-                action = self.config["mappings"].get(button, "")
+                main, secs, long = split_long(self.config["mappings"].get(button, ""))
+                action = bar.resolve(button, main)
                 if action and not action.startswith("@") and not self.keys.is_held(f"btn:{button}"):
                     self.keys.press(f"btn:{button}", action)
+                # Held long enough: tap the long-press action once (e.g. up held 2 s = autorun).
+                since = self.held_since.get(button)
+                if long and since is not None and button not in self.long_fired and now - since >= secs:
+                    self.long_fired.add(button)
+                    self.events.appendleft(f"▼ {button} held {secs:g} s → {long}")
+                    long = bar.resolve(button, long)
+                    if long.startswith("@"):
+                        self._special(long)
+                    elif long:
+                        self.keys.tap(f"long:{button}", long)
 
     def snapshot(self) -> dict:
         learned, self.learned = self.learned, None
@@ -259,4 +292,5 @@ class Hub:
             },
             "ride": self.recorder.status(),
             "config": self.config,
+            "bar_slots": {b: bar.describe(b) for b in bar.BAR},
         }

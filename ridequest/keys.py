@@ -19,7 +19,7 @@ ALIASES = {
     "space": "space", "tab": "tab", "backspace": "backspace", "delete": "delete",
     "up": "up", "down": "down", "left": "left", "right": "right",
     "home": "home", "end": "end", "pageup": "page_up", "pagedown": "page_down",
-    **{f"f{i}": f"f{i}" for i in range(1, 13)},
+    **{f"f{i}": f"f{i}" for i in range(1, 20)},  # F13+ only exist virtually on a laptop
 }
 
 
