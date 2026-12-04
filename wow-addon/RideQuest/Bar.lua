@@ -72,7 +72,9 @@ for i, e in ipairs(RIDEQUEST_BAR_LAYOUT) do
   -- fall back to "action" without an ID, so set both on every page change.
   b:SetAttribute("actionpage", 1)
   b:SetAttribute("action", e.slot)
-  b:RegisterForClicks("AnyDown")  -- a key press clicks down and up; act once, on the way down
+  -- Register both edges: the client then casts once, on down or up per your
+  -- "cast on key down" setting. With only "AnyDown" it ignores the click entirely.
+  b:RegisterForClicks("AnyUp", "AnyDown")
   b:HookScript("OnAttributeChanged", function(self, name)
     if name == "action" or name == "actionpage" then pcall(refresh, self) end
   end)
