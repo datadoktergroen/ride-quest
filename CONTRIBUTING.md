@@ -61,8 +61,7 @@ Today only the Zwift controllers produce button presses (`ble.py` → `hub.on_de
 
 ## Status, so you know what's proven
 
-- Working in game on macOS: the bar (including paging with forms), `@bar`, `@autorun` with a long press on D-pad ▲, `@target_enemy` and `@target_friend`.
-- **Not yet confirmed in game**: the `@interact` / `@back` paddles. They pass the offline tests; the first in-game try hit the default numpad zoom keys, which means the addon's paddle bindings hadn't taken hold. `/rq interact` reports what happened. Check it before building on it.
+- Working in game on macOS: the bar (including paging with forms), `@bar`, `@autorun` with a long press on D-pad ▲, `@target_enemy` and `@target_friend`, and the `@interact` / `@back` NPC paddles (used for a whole ride).
 - Nothing has run on Windows yet.
 
 ## Checks before a pull request
