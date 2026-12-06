@@ -25,17 +25,25 @@ BAR = {
 
 
 # Actions the addon binds to a key of its own (see Bar.lua): action -> key Ride Quest sends.
-ADDON_ACTIONS = {"@autorun": "f16"}   # Start Autorun
+# Must match RIDEQUEST_COMMAND_KEYS in Bar.lua.
+ADDON_ACTIONS = {
+    "@autorun": "f16",         # Start Autorun
+    "@target_enemy": "f17",    # Target Nearest Enemy
+    "@target_friend": "f18",   # Target Nearest Friend
+    # RIDEQUEST_INTERACT_KEYS in Bar.lua: catch-alls for NPCs (the addon swaps what they do).
+    "@interact": "num_plus",   # advance the open quest/chat/loot window, else Interact
+    "@back": "num_minus",      # close the open window, else clear target
+}
 
 
 def wow_key(key: str) -> str:
-    """Our key name -> WoW's name for it: num1 -> NUMPAD1, f14 -> F14."""
-    return "NUMPAD" + key[3:] if key.startswith("num") else key.upper()
+    """Our key name -> WoW's name for it: num1 -> NUMPAD1, num_plus -> NUMPADPLUS, f14 -> F14."""
+    return "NUMPAD" + key[3:].lstrip("_").upper() if key.startswith("num") else key.upper()
 
 
 def resolve(button: str, action: str) -> str:
-    """'@bar' -> the key for that button's place on the bar; '@autorun' -> the addon's
-    autorun key; anything else unchanged. A button without a place on the bar resolves
+    """'@bar' -> the key for that button's place on the bar; '@autorun', '@target_enemy'
+    etc. -> the key the addon binds to that command; anything else unchanged. A button without a place on the bar resolves
     to '' (does nothing)."""
     if action in ADDON_ACTIONS:
         return ADDON_ACTIONS[action]

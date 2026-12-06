@@ -6,8 +6,11 @@ from pathlib import Path
 
 CONFIG_PATH = Path.home() / ".ride-quest" / "config.json"
 
-# Mapping values: a key combo ("1", "shift+tab", "space") or a special action:
+# Mapping values: a key combo ("1", "shift+tab", "space"), a special action, or
+# "main >Ns long" (hold main; still held after N s: tap long once). Special actions:
 #   @harder / @easier  -> raise / lower trainer resistance (simulated grade) by one step
+#   @pause             -> stop / resume all output
+#   @bar, @autorun, @target_enemy, @target_friend, @interact, @back -> see ridequest/bar.py
 DEFAULTS = {
     "wow_folder": "/Applications/World of Warcraft/_forever_",  # for the route-logging addon
     "target_app": "Wow",  # macOS window owner name of WoW; keys only go out while this app is in front; "" = any app
@@ -22,27 +25,29 @@ DEFAULTS = {
         "stop_key": "w",  # tapped when the gate closes: cancels autorun ("" = off)
     },
     "resistance": {"grade_percent": 1.0, "step_percent": 1.0},
+    # The Ride Quest bar setup (see README): "@bar" presses the button's place on the
+    # addon's controller-shaped bar; the other @ actions are keys the addon binds.
     "mappings": {
-        "left": "ctrl+t",   # bind WoW "Target Nearest Friendly" to Ctrl+T
-        "right": "ctrl+y",  # bind an "accept quest" macro to Ctrl+Y (see README)
-        "up": "w",          # forward (only while the gate is open)
-        "down": "tab",
-        "a": "1",
-        "b": "2",
-        "y": "3",
-        "z": "4",
-        "shift_up_right": "5",
-        "shift_down_right": "space",  # jump
-        "shift_up_left": "@harder",
-        "shift_down_left": "@easier",
-        "third_left": "",
-        "third_right": "ctrl+u",  # bind a /click StaticPopup1Button1 macro to Ctrl+U (confirm dialogs)
+        "up": "w >2s @autorun",   # forward; hold 2 s to start autorun
+        "down": "s",
+        "left": "@bar",
+        "right": "@bar",
+        "a": "@bar",
+        "b": "@bar",
+        "y": "@bar",
+        "z": "@bar",
+        "shift_up_right": "@bar",
+        "shift_down_right": "@bar",
+        "third_right": "@bar",
+        "third_left": "@bar",
+        "shift_up_left": "@target_enemy",
+        "shift_down_left": "@target_friend",
         "powerup_right": "g",
         "powerup_left": "shift+m",
-        "paddle_left_out": "a",   # left front bar steers: push out = turn left
-        "paddle_left_in": "d",    #                         push in  = turn right
-        "paddle_right_in": "f",   # right front bar: bind WoW's "Interact With Target" to F
-        "paddle_right_out": "f",
+        "paddle_left_out": "q",   # left front bar: strafe left / right
+        "paddle_left_in": "e",
+        "paddle_right_in": "@interact",  # right front bar: NPC catch-alls (addon)
+        "paddle_right_out": "@back",
     },
     "trainer_name_filter": "",
     "controller_name_filter": "",

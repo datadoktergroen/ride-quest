@@ -82,6 +82,10 @@ SlashCmdList.RIDEQUEST = function(msg)
     if RideQuestBarCommand then RideQuestBarCommand(bar) else print("|cffe8a23cRide Quest|r: the bar isn't loaded; restart WoW once.") end
     return
   end
+  if msg and msg:lower():match("^%s*interact") then
+    if RideQuestInteractReport then RideQuestInteractReport() else print("|cffe8a23cRide Quest|r: the paddle setup didn't load (see the Lua error at login).") end
+    return
+  end
   if msg and msg:lower():match("^%s*probe") then
     RideQuestDB = RideQuestDB or {}
     if not RideQuestProbe then

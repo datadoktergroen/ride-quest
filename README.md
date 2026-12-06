@@ -80,51 +80,44 @@ Click **Learn a button** and press a controller button. Its ID shows up in the t
 - `1`, `space`, `tab`, `shift+tab`, `ctrl+f1`, numpad keys like `num_divide` or `num1`
 - `@harder` / `@easier`: resistance up or down
 - `@pause`: stop and resume all output
+- A long press: `w >2s @autorun` holds W, and if you keep holding for 2 s it also starts autorun (once)
+- The Ride Quest addon's actions, below: `@bar`, `@autorun`, `@target_enemy`, `@target_friend`, `@interact`, `@back`
 
 The button names in the default mapping come from community reverse-engineering. Learn mode always records what your hardware actually sends, so a wrong default label doesn't stop a mapping from working.
 
-## About WoW's rules
+## In WoW: the Ride Quest bar
 
-Ride Quest is a remapped input device: one physical press sends one key. It doesn't automate anything, and that is the line Blizzard draws. Private servers may have rules of their own.
+The addon (`wow-addon/RideQuest`) does two jobs: it logs your route for Strava, and it adds the **Ride Quest bar**, an action bar laid out in the shape of the Zwift Ride. Each controller button presses the bar button in the same place on screen, so what you see is what you press. Install it with *Install WoW addon* on the page (or copy the folder into `Interface/AddOns`), then restart WoW once.
 
-## WoW setup for the default mapping
+- The bar shows your main action bar (slots 1–12), so it follows your form like the main bar does: in bear form the same button casts your bear spell. Drag spells onto it as usual.
+- `/rq bar` unlocks it to move (drag the orange handle), `/rq bar` again locks it. `/rq bar hide` / `show`.
+- Ride Quest presses it with keys a laptop doesn't have (numpad, F14–F18), so it never clashes with typing or your own keybinds. The addon binds those keys itself; you set nothing up in WoW's key bindings.
 
-Ride Quest sends keys; WoW decides what they do. Set these up once in game:
-
-| Controller | Key | In WoW |
+| Mapping | What it does in WoW | Key sent |
 | --- | --- | --- |
-| Right front bar | `F` | Key Bindings → Targeting → **Interact With Target** = F |
-| Left D-pad ◀ | `Ctrl+T` | Key Bindings → Targeting → **Target Nearest Friendly** = Ctrl+T |
-| Left D-pad ▶ | `Ctrl+Y` | the **Accept** macro below |
-| Left D-pad ▲ | `W` | Move forward (default) |
-| Right third button | `Ctrl+U` | the **Confirm** macro below |
+| `@bar` | presses this button's place on the bar (A/B/Y/Z, both shifters' + and −, both third buttons, D-pad ◀ ▶) | numpad 0–9, F14, F15 |
+| `@autorun` | Start Autorun | F16 |
+| `@target_enemy` / `@target_friend` | target the nearest enemy / friend | F17 / F18 |
+| `@interact` | in a quest, chat or loot window: accept the quest, turn it in (taking the only reward), pick the next quest or chat line, loot all. With no window open: WoW's Interact key, which talks to, loots or opens what's in front of you or targeted | numpad + |
+| `@back` | closes or declines the open window; with none open, clears your target | numpad − |
 
-**Accept macro.** Type `/macro`, click New, name it `Accept`, pick any icon, and paste:
+The default mapping uses all of these: the bar on A/B/Y/Z, the right shifter, both third buttons and D-pad ◀ ▶; D-pad ▲ walks (hold 2 s for autorun) and ▼ walks back; the left shifter targets; the left front bar strafes (Q/E) and the right front bar is `@interact` (in) and `@back` (out).
 
-```
-/click QuestFrameAcceptButton
-/click QuestFrameCompleteButton
-/click QuestFrameCompleteQuestButton
-```
-
-This accepts a quest, continues a turn-in, and completes it. A quest with a reward choice still needs a mouse click. Then bind the macro to Ctrl+Y by typing this once in chat:
-
-```
-/run SetBindingMacro("CTRL-Y","Accept") SaveBindings(GetCurrentBindingSet())
-```
-
-**Confirm macro.** WoW has no key binding for the Accept / Yes / Okay button of pop-up dialogs. Make a macro named `Confirm` with:
-
-```
-/click StaticPopup1Button1
-```
-
-and bind it to Ctrl+U by typing once in chat:
-
-```
-/run SetBindingMacro("CTRL-U","Confirm") SaveBindings(GetCurrentBindingSet())
-```
-
-Escape cancels a dialog, so map another button to `esc` if you want both.
+`@interact` turns on WoW's *Soft Target Interact* setting, so it reaches NPCs and objects in front of you without targeting them first. With several quest rewards it asks you to pick one with the mouse. Vendors, flight masters, mail and the bank still need the mouse. `/rq interact` shows how the paddles are set up.
 
 **Stopping autorun.** When you stop pedalling, Ride Quest releases every key and taps `W` once (the "Tap when the gate closes" setting). That tap ends WoW's autorun.
+
+**After changing the addon:** `/reload` picks up edits to its existing files; a new file needs a full WoW restart.
+
+## Development
+
+```bash
+uv pip install -e '.[dev]'
+.venv/bin/python -m pytest -q
+```
+
+`tests/test_addon.py` loads the addon's `Bar.lua` against a stand-in WoW API (`tests/lua/mock_wow.lua`). It checks the addon's logic, not that WoW accepts it, so also test in game. `scripts/probe_keys.py` with `/rq probe` finds out which keys reach WoW on your machine.
+
+## Other platforms and controllers
+
+Ride Quest runs on macOS today. Windows and other controllers (a PlayStation pad, for example) are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) for how the pieces fit together and what a port has to change.

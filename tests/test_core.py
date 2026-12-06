@@ -422,8 +422,11 @@ def test_bar_layout_matches_the_addon():
     assert sorted(s for s, _ in bar.BAR.values()) == list(range(1, 13))  # one main bar page
     for _, key in bar.BAR.values():
         assert parse_combo(key) == [key]
-    assert f'RIDEQUEST_AUTORUN_KEY = "{bar.wow_key(bar.ADDON_ACTIONS["@autorun"])}"' in lua
-    assert 'SetOverrideBinding(header, true, RIDEQUEST_AUTORUN_KEY, "STARTAUTORUN")' in lua
+    keys = re.findall(r'\{action = "(@\w+)",\s*key = "(\w+)"', lua)
+    assert dict(keys) == {a: bar.wow_key(k) for a, k in bar.ADDON_ACTIONS.items()}
+    commands = re.findall(r'\{action = "(@\w+)",\s*key = "(\w+)",\s*command = "(\w+)"', lua)
+    assert {a: c for a, _, c in commands}["@target_enemy"] == "TARGETNEARESTENEMY"
+    assert "SetOverrideBinding(header, true, c.key, c.command)" in lua
 
 
 def test_long_press_taps_once_after_holding():

@@ -11,6 +11,9 @@ dependencies = [
     "pyobjc-framework-WebKit>=10; sys_platform == 'darwin'",
 ]
 
+[project.optional-dependencies]
+dev = ["pytest", "lupa"]
+
 [project.scripts]
 ride-quest = "ridequest.app:main"
 ride-quest-app = "ridequest.desktop:main"

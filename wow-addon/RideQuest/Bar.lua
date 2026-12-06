@@ -25,9 +25,14 @@ RIDEQUEST_BAR_LAYOUT = {
   {input = "shift_down_right", slot = 6,  key = "NUMPAD6", label = "R-",    x = 5.4,  y = 0},
   {input = "third_right",      slot = 7,  key = "NUMPAD7", label = "R3",    x = 5.4,  y = -1},
 }
--- Ride Quest's "@autorun" sends this key; the addon binds it to Start Autorun, so it
--- doesn't depend on (or clash with) your own keybinds. Keep in sync with ridequest/bar.py.
-RIDEQUEST_AUTORUN_KEY = "F16"
+-- Ride Quest's actions that aren't bar buttons ("@autorun", "@target_enemy", ...) send one
+-- of these keys, and the addon binds it to the WoW command, so they don't depend on (or
+-- clash with) your own keybinds. Keep in sync with ADDON_ACTIONS in ridequest/bar.py.
+RIDEQUEST_COMMAND_KEYS = {
+  {action = "@autorun",       key = "F16", command = "STARTAUTORUN"},
+  {action = "@target_enemy",  key = "F17", command = "TARGETNEARESTENEMY"},
+  {action = "@target_friend", key = "F18", command = "TARGETNEARESTFRIEND"},
+}
 
 -- D-pad up and down aren't buttons on the bar; just show where they are.
 local MARKERS = {{label = "Up", x = -3, y = 1}, {label = "Down", x = -3, y = -1}}
@@ -106,7 +111,9 @@ local function bind()
   for _, item in ipairs(buttons) do
     SetOverrideBindingClick(header, true, item.entry.key, item.button:GetName(), "LeftButton")
   end
-  SetOverrideBinding(header, true, RIDEQUEST_AUTORUN_KEY, "STARTAUTORUN")
+  for _, c in ipairs(RIDEQUEST_COMMAND_KEYS) do
+    SetOverrideBinding(header, true, c.key, c.command)
+  end
   return true
 end
 
@@ -176,3 +183,185 @@ function RideQuestBarCommand(arg)
     print("|cffe8a23cRide Quest|r: drag the orange handle to move the bar; /rq bar again to lock.")
   end
 end
+
+-- Right paddles: catch-alls for talking to NPCs ---------------------------------------
+-- "@interact" (right in): with a quest, chat or loot window open it moves it on: accept
+--   the quest, turn it in (taking the only reward), pick the next quest or chat line,
+--   loot everything. With no window open it's WoW's Interact key: talk to, loot or open
+--   what's in front of you or targeted.
+-- "@back" (right out): closes or declines the open window; with none open, clears your target.
+-- Keep in sync with ADDON_ACTIONS in ridequest/bar.py.
+RIDEQUEST_INTERACT_KEYS = {
+  {action = "@interact", key = "NUMPADPLUS"},
+  {action = "@back",     key = "NUMPADMINUS"},
+}
+local INTERACT_KEY, BACK_KEY = RIDEQUEST_INTERACT_KEYS[1].key, RIDEQUEST_INTERACT_KEYS[2].key
+
+-- Windows the paddles work on (the first one shown wins).
+local PANELS = {"QuestFrame", "GossipFrame", "LootFrame", "MerchantFrame", "TaxiFrame",
+  "MailFrame", "BankFrame", "ClassTrainerFrame", "TradeFrame"}
+local function shown(name)
+  local f = _G[name]
+  return f and f:IsShown() and f
+end
+local function openPanel()
+  for _, name in ipairs(PANELS) do
+    if shown(name) then return name end
+  end
+end
+local function say(text)
+  if UIErrorsFrame then UIErrorsFrame:AddMessage(text, 1, 0.82, 0.2) else print(text) end
+end
+
+local function questGreeting()  -- an NPC with several quests, the old-style list
+  local active, available = GetNumActiveQuests() or 0, GetNumAvailableQuests() or 0
+  for i = 1, active do
+    local _, done = GetActiveTitle(i)
+    if done then SelectActiveQuest(i) return end
+  end
+  if available > 0 then SelectAvailableQuest(1) return end
+  if active > 0 then SelectActiveQuest(1) return end
+end
+
+local function quest()
+  if shown("QuestFrameDetailPanel") then AcceptQuest()
+  elseif shown("QuestFrameProgressPanel") then
+    if IsQuestCompletable() then CompleteQuest() else say("Quest isn't done yet. Right out closes it.") end
+  elseif shown("QuestFrameRewardPanel") then
+    local n = GetNumQuestChoices() or 0
+    local pick = QuestInfoFrame and QuestInfoFrame.itemChoice or 0
+    if n <= 1 then GetQuestReward(n)
+    elseif pick > 0 then GetQuestReward(pick)
+    else say("Pick a reward with the mouse, then press right in again.") end
+  elseif shown("QuestFrameGreetingPanel") then questGreeting()
+  end
+end
+
+local BINDER_ICON = 132052  -- "make this inn your home": never picked by the paddle
+local function gossip()
+  local G = C_GossipInfo
+  for _, q in ipairs(G.GetActiveQuests() or {}) do
+    if q.isComplete then G.SelectActiveQuest(q.questID) return end
+  end
+  local available = G.GetAvailableQuests() or {}
+  if available[1] then G.SelectAvailableQuest(available[1].questID) return end
+  for _, o in ipairs(G.GetOptions() or {}) do
+    if o.type ~= "binder" and o.icon ~= BINDER_ICON then G.SelectOption(o.gossipOptionID) return end
+  end
+  local active = G.GetActiveQuests() or {}
+  if active[1] then G.SelectActiveQuest(active[1].questID) return end
+  say("Nothing to pick here. Right out closes it.")
+end
+
+local function advance()
+  local panel = openPanel()
+  if panel == "QuestFrame" then quest()
+  elseif panel == "GossipFrame" then gossip()
+  elseif panel == "LootFrame" then
+    for i = GetNumLootItems(), 1, -1 do LootSlot(i) end
+  elseif panel then say("Use the mouse here. Right out closes it.")
+  end
+end
+
+local function backOut()
+  local panel = openPanel()
+  if panel == "LootFrame" then CloseLoot()
+  elseif panel then HideUIPanel(_G[panel])  -- closing the window ends the conversation / declines
+  end
+end
+
+local function button(name, fn)
+  local b = CreateFrame("Button", name, UIParent)
+  b:RegisterForClicks("AnyDown")
+  b:SetScript("OnClick", function()
+    local ok, err = pcall(fn)
+    if not ok then say("Ride Quest: " .. tostring(err)) end
+  end)
+  return b
+end
+button("RideQuestAdvance", advance)
+button("RideQuestBackOut", backOut)
+local clear = CreateFrame("Button", "RideQuestClearTarget", UIParent, "SecureActionButtonTemplate")
+clear:SetAttribute("type", "macro")
+clear:SetAttribute("macrotext", "/cleartarget")
+clear:RegisterForClicks("AnyUp", "AnyDown")
+
+-- Which job the paddles have depends on whether a window is open, so swap their bindings
+-- when one opens or closes (bindings can't change in combat: then it waits).
+local owner = CreateFrame("Frame", "RideQuestInteractOwner", UIParent)
+local mode, interactPending
+local function bindInteract()
+  if InCombatLockdown() then interactPending = true return end
+  interactPending = nil
+  local want = openPanel() and "window" or "world"
+  if want == mode then return end
+  ClearOverrideBindings(owner)
+  if want == "window" then
+    SetOverrideBindingClick(owner, true, INTERACT_KEY, "RideQuestAdvance")
+    SetOverrideBindingClick(owner, true, BACK_KEY, "RideQuestBackOut")
+  else
+    SetOverrideBinding(owner, true, INTERACT_KEY, "INTERACTTARGET")
+    SetOverrideBindingClick(owner, true, BACK_KEY, "RideQuestClearTarget", "LeftButton")
+  end
+  mode = want
+end
+local function soon() C_Timer.After(0, bindInteract) end
+
+local function hasBinding(command)
+  for i = 1, GetNumBindings() do
+    if GetBinding(i) == command then return true end
+  end
+end
+
+-- Each step on its own, so one failing (an API this WoW lacks) doesn't stop the rest;
+-- /rq interact shows what happened.
+RideQuestInteractLog = {}
+local function step(what, fn)
+  local ok, err = pcall(fn)
+  RideQuestInteractLog[#RideQuestInteractLog + 1] = what .. ": " .. (ok and "ok" or tostring(err))
+end
+
+local function setupInteract()
+  step("bind paddles", bindInteract)
+  step("interact key", function()
+    if not hasBinding("INTERACTTARGET") then
+      print("|cffe8a23cRide Quest|r: this WoW has no Interact key; right in only works in quest/chat/loot windows.")
+      error("no INTERACTTARGET binding")
+    end
+  end)
+  -- Let Interact reach NPCs and objects in front of you without targeting them first.
+  step("soft target", function()
+    local soft = GetCVar("SoftTargetInteract")
+    if soft == nil then error("no SoftTargetInteract setting") end
+    if soft ~= "3" then
+      SetCVar("SoftTargetInteract", "3")
+      print("|cffe8a23cRide Quest|r: turned on interacting with what's in front of you (Soft Target Interact).")
+    end
+  end)
+  step("watch windows", function()
+    for _, name in ipairs(PANELS) do
+      local f = _G[name]
+      if f then f:HookScript("OnShow", soon); f:HookScript("OnHide", soon) end
+    end
+  end)
+end
+
+function RideQuestInteractReport()
+  for _, line in ipairs(RideQuestInteractLog) do print("|cffe8a23cRide Quest|r " .. line) end
+  print("|cffe8a23cRide Quest|r right in = " .. tostring(GetBindingAction(INTERACT_KEY, true))
+    .. ", right out = " .. tostring(GetBindingAction(BACK_KEY, true)) .. ", mode = " .. tostring(mode))
+end
+
+local ev = CreateFrame("Frame")
+for _, e in ipairs({"PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "GOSSIP_SHOW", "GOSSIP_CLOSED",
+  "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_FINISHED",
+  "LOOT_OPENED", "LOOT_CLOSED", "MERCHANT_SHOW", "MERCHANT_CLOSED", "TAXIMAP_OPENED",
+  "TAXIMAP_CLOSED", "MAIL_SHOW", "MAIL_CLOSED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
+  "TRAINER_SHOW", "TRAINER_CLOSED", "TRADE_SHOW", "TRADE_CLOSED"}) do
+  pcall(ev.RegisterEvent, ev, e)
+end
+ev:SetScript("OnEvent", function(_, e)
+  if e == "PLAYER_LOGIN" then setupInteract()
+  elseif e == "PLAYER_REGEN_ENABLED" then if interactPending then bindInteract() end
+  else soon() end
+end)
